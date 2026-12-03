@@ -53,7 +53,6 @@ class ServiceVolumeReport
                 'Pasien rujukan' => (int) collect($referrers)->sum('total'),
                 'Pasien baru' => (int) collect($newDaily)->sum('total'),
                 'Pasien lama' => (int) collect($oldDaily)->sum('total'),
-                'Terlayani' => (int) (collect($status)->firstWhere('label', 'Terlayani')->total ?? 0),
             ],
             'sections' => [
                 $this->section('Pelayanan Per Cara Bayar', $payer),
@@ -97,7 +96,6 @@ class ServiceVolumeReport
                 'Pasien lama' => (int) $patientTypeTotals->sum('lama'),
                 'Pasien laki-laki' => (int) $genderTotals->sum('laki_laki'),
                 'Pasien perempuan' => (int) $genderTotals->sum('perempuan'),
-                'Terlayani' => (int) (collect($status)->firstWhere('label', 'Terlayani')->total ?? 0),
             ],
             'sections' => [
                 $this->section('Pelayanan Per Cara Bayar', $payer),
@@ -175,6 +173,8 @@ class ServiceVolumeReport
                 'Pasien keluar' => $discharge['total'],
                 'Pasien baru masuk' => $admission['new'],
                 'Pasien lama masuk' => $admission['old'],
+                'Pasien laki-laki' => $admission['male'],
+                'Pasien perempuan' => $admission['female'],
                 'Pasien baru pulang' => $discharge['new'],
                 'Pasien lama pulang' => $discharge['old'],
                 'Tempat tidur tersedia' => $beds['empty'],
@@ -247,6 +247,7 @@ class ServiceVolumeReport
         $classes = $this->simrs->select("SELECT k.kelas AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN kamar k ON k.kd_kamar = ki.kd_kamar WHERE {$where} GROUP BY k.kelas ORDER BY total DESC", $dates);
         $clinics = $this->simrs->select("SELECT p.nm_poli AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat INNER JOIN poliklinik p ON p.kd_poli = r.kd_poli WHERE {$where} GROUP BY p.kd_poli, p.nm_poli ORDER BY total DESC", $dates);
         $doctors = $this->simrs->select("SELECT d.nm_dokter AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat INNER JOIN dokter d ON d.kd_dokter = r.kd_dokter WHERE {$where} GROUP BY d.kd_dokter, d.nm_dokter ORDER BY total DESC", $dates);
+        $genders = $requiresDischarge ? collect() : $this->simrs->select("SELECT p.jk AS jenis_kelamin, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat INNER JOIN pasien p ON p.no_rkm_medis = r.no_rkm_medis WHERE {$where} GROUP BY p.jk", $dates);
         $statusWhere = $where." AND ki.tgl_keluar <> '0000-00-00'";
         $statuses = $this->simrs->select("SELECT ki.stts_pulang AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki WHERE {$statusWhere} GROUP BY ki.stts_pulang ORDER BY total DESC", $dates);
         $daily = $this->inpatientTrend($dateColumn, $where, $dates, 'day');
@@ -256,6 +257,8 @@ class ServiceVolumeReport
             'total' => (int) collect($daily)->sum('total'),
             'new' => (int) collect($daily)->sum('baru'),
             'old' => (int) collect($daily)->sum('lama'),
+            'male' => (int) (collect($genders)->firstWhere('jenis_kelamin', 'L')->total ?? 0),
+            'female' => (int) (collect($genders)->firstWhere('jenis_kelamin', 'P')->total ?? 0),
             'sections' => [
                 $this->section("{$scope} - Pelayanan Per Cara Bayar", $payers),
                 $this->section("{$scope} - Pelayanan Per Bangsal", $wards),

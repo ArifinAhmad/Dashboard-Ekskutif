@@ -21,9 +21,10 @@ class ReportController extends Controller
         [$moduleConfig, $reportConfig] = $this->configuration($module, $report);
         abort_unless($request->user()->hasPermission($moduleConfig['permission']), 403);
 
-        $today = now()->toDateString();
-        $from = CarbonImmutable::parse($request->validated('from', $today));
-        $to = CarbonImmutable::parse($request->validated('to', $today));
+        $today = CarbonImmutable::today();
+        $summaryCardReport = $module === 'pelayanan' && in_array($report, ['rawat-jalan', 'rawat-inap', 'igd'], true);
+        $from = CarbonImmutable::parse($request->validated('from', $summaryCardReport ? $today->subDays(29)->toDateString() : $today->toDateString()));
+        $to = CarbonImmutable::parse($request->validated('to', $today->toDateString()));
         abort_if($from->diffInDays($to) > config('simrs.date_range_max_days'), 422, 'Rentang tanggal terlalu besar.');
 
         $implemented = (bool) ($reportConfig['implemented'] ?? false);
@@ -33,12 +34,41 @@ class ReportController extends Controller
         $cached = $implemented && $reports->has($module, $report, $from, $to);
         $connected = $cached || $simrs->healthy();
         $result = $connected && $implemented ? $reports->get($module, $report, $from, $to) : ['summary' => [], 'sections' => []];
-        if ($connected && $implemented) {
+        $previousResult = ['summary' => [], 'sections' => []];
+        if ($connected && $implemented && $summaryCardReport) {
+            $periodDays = $from->diffInDays($to) + 1;
+            $previousTo = $from->subDay();
+            $previousFrom = $previousTo->subDays($periodDays - 1);
+            $previousResult = $reports->get($module, $report, $previousFrom, $previousTo);
+        }
+        $administrativeReport = in_array($module, ['kasir', 'keuangan'], true)
+            && in_array($report, ['pembayaran-cara-bayar', 'pendapatan-cara-bayar', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
+        $supportReport = ($module === 'pelayanan' && $report === 'laboratorium')
+            || in_array($module, ['farmasi', 'nonmedis', 'dapur'], true);
+        $vueReport = $summaryCardReport || $administrativeReport || $supportReport;
+        if ($connected && $implemented && ! $vueReport && ($reportConfig['presentation'] ?? 'table') !== 'chart') {
             $result['sections'] = $this->paginateSections($result['sections'], $request->query());
         }
+        $serviceReportInitialState = $summaryCardReport ? $this->serviceReportPayload(
+            $request,
+            $module,
+            $report,
+            $reportConfig,
+            $from,
+            $to,
+            $connected,
+            $result,
+            $previousResult,
+        ) : null;
+        $administrativeReportInitialState = $administrativeReport ? $this->administrativeReportPayload(
+            $request, $module, $report, $moduleConfig, $reportConfig, $from, $to, $connected, $result,
+        ) : null;
+        $supportReportInitialState = $supportReport ? $this->supportReportPayload(
+            $request, $module, $report, $moduleConfig, $reportConfig, $from, $to, $connected, $result,
+        ) : null;
         $audit->record($request, 'report.view', $module, compact('report', 'from', 'to', 'implemented'));
 
-        return response()->view('reports.show', compact('module', 'report', 'moduleConfig', 'reportConfig', 'from', 'to', 'connected', 'implemented', 'result'))
+        return response()->view('reports.show', compact('module', 'report', 'moduleConfig', 'reportConfig', 'from', 'to', 'connected', 'implemented', 'result', 'previousResult', 'serviceReportInitialState', 'administrativeReportInitialState', 'supportReportInitialState'))
             ->header('Cache-Control', 'private, no-store, max-age=0')
             ->header('Pragma', 'no-cache');
     }
@@ -48,6 +78,7 @@ class ReportController extends Controller
         [$moduleConfig, $reportConfig] = $this->configuration($module, $report);
         abort_unless($request->user()->hasPermission($moduleConfig['permission']) && $request->user()->hasPermission('report.export'), 403);
         abort_unless($reportConfig['implemented'] ?? false, 503);
+        abort_if(($reportConfig['export'] ?? true) === false, 404);
         $today = now()->toDateString();
         $from = CarbonImmutable::parse($request->validated('from', $today));
         $to = CarbonImmutable::parse($request->validated('to', $today));
@@ -73,6 +104,7 @@ class ReportController extends Controller
         [$moduleConfig, $reportConfig] = $this->configuration($module, $report);
         abort_unless($request->user()->hasPermission($moduleConfig['permission']) && $request->user()->hasPermission('report.export'), 403);
         abort_unless($reportConfig['implemented'] ?? false, 503);
+        abort_if(($reportConfig['export'] ?? true) === false, 404);
         $today = now()->toDateString();
         $from = CarbonImmutable::parse($request->validated('from', $today));
         $to = CarbonImmutable::parse($request->validated('to', $today));
@@ -190,5 +222,150 @@ class ReportController extends Controller
         }
 
         return null;
+    }
+
+    private function serviceReportPayload(ReportFilterRequest $request, string $module, string $report, array $reportConfig, CarbonImmutable $from, CarbonImmutable $to, bool $connected, array $result, array $previousResult): array
+    {
+        $palette = ['#0d9488', '#6366f1', '#f43f5e', '#3b82f6', '#f59e0b', '#06b6d4', '#a855f7', '#84cc16'];
+        $previousSections = collect($previousResult['sections'] ?? [])->keyBy('title');
+        $sections = collect($result['sections'] ?? [])->map(function (array $section, int $index) use ($palette, $previousSections): array {
+            $rows = collect($section['rows']);
+            $formats = collect($section['formats'] ?? []);
+            $numericKeys = $formats->filter(fn ($format) => in_array($format, ['number', 'currency'], true))->keys();
+            if ($numericKeys->isEmpty()) {
+                $numericKeys = collect(array_keys($section['columns']))->filter(fn (string $key) => $rows->contains(fn ($row) => is_numeric(data_get($row, $key))));
+            }
+            $categoryKeys = collect(array_keys($section['columns']))->reject(fn (string $key) => $numericKeys->contains($key));
+            $seriesKeys = $numericKeys->count() > 1 ? $numericKeys->reject(fn (string $key) => $key === 'total') : $numericKeys;
+            if ($seriesKeys->isEmpty() && $numericKeys->contains('total')) {
+                $seriesKeys = collect(['total']);
+            }
+            $categories = $rows->map(fn ($row) => $categoryKeys->map(fn (string $key) => (string) data_get($row, $key, '-'))->filter()->implode(' · '))->values();
+            $series = $seriesKeys->map(fn (string $key) => [
+                'key' => $key,
+                'name' => $section['columns'][$key] ?? str($key)->headline()->toString(),
+                'data' => $rows->map(fn ($row) => (float) data_get($row, $key, 0))->values(),
+            ])->values();
+            $primaryKey = $numericKeys->contains('total') ? 'total' : $seriesKeys->first();
+            $current = (float) $rows->sum(fn ($row) => (float) data_get($row, $primaryKey, 0));
+            $previousRows = collect(data_get($previousSections->get($section['title']), 'rows', []));
+            $previous = (float) $previousRows->sum(fn ($row) => (float) data_get($row, $primaryKey, 0));
+            $delta = $previous > 0 ? round(($current - $previous) / $previous * 100, 1) : null;
+            $trend = str_contains($section['title'], 'Per Tanggal') || str_contains($section['title'], 'Per Bulan');
+            $composition = $series->count() === 1 && (str_contains($section['title'], 'Cara Bayar') || str_contains($section['title'], 'Status'));
+
+            return [
+                'id' => 'section-'.$index,
+                'title' => $section['title'],
+                'periodGroup' => str_contains($section['title'], 'Per Bulan') ? 'monthly' : (str_contains($section['title'], 'Per Tanggal') ? 'daily' : 'general'),
+                'chartType' => $trend ? 'area' : ($composition ? 'donut' : ($series->count() > 1 ? 'bar' : 'line')),
+                'format' => $formats->contains('currency') ? 'currency' : 'number',
+                'categories' => $categories,
+                'series' => $series,
+                'value' => $current,
+                'delta' => $delta,
+                'color' => $palette[$index % count($palette)],
+                'rows' => $rows->map(function ($row, int $rowIndex) use ($categories, $seriesKeys, $section): array {
+                    return [
+                        'label' => $categories[$rowIndex] ?: 'Kategori '.($rowIndex + 1),
+                        'values' => $seriesKeys->map(fn (string $key) => [
+                            'label' => $section['columns'][$key] ?? str($key)->headline()->toString(),
+                            'value' => (float) data_get($row, $key, 0),
+                            'format' => $section['formats'][$key] ?? 'number',
+                        ])->values(),
+                    ];
+                })->values(),
+            ];
+        })->values();
+
+        return [
+            'module' => $module,
+            'report' => $report,
+            'title' => $reportConfig['label'],
+            'connected' => $connected,
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'summary' => $result['summary'] ?? [],
+            'sections' => $sections,
+            'routes' => [
+                'show' => route('reports.show', [$module, $report]),
+                'excel' => $request->user()->hasPermission('report.export') ? route('reports.export', [$module, $report]) : null,
+                'pdf' => $request->user()->hasPermission('report.export') ? route('reports.export.pdf', [$module, $report]) : null,
+            ],
+        ];
+    }
+
+    private function administrativeReportPayload(ReportFilterRequest $request, string $module, string $report, array $moduleConfig, array $reportConfig, CarbonImmutable $from, CarbonImmutable $to, bool $connected, array $result): array
+    {
+        return [
+            'module' => $module,
+            'report' => $report,
+            'moduleLabel' => $moduleConfig['label'],
+            'title' => $reportConfig['label'],
+            'connected' => $connected,
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'summary' => $result['summary'] ?? [],
+            'sections' => collect($result['sections'] ?? [])->map(fn (array $section) => [
+                'title' => $section['title'],
+                'columns' => $section['columns'],
+                'formats' => $section['formats'] ?? [],
+                'rows' => collect($section['rows'])->map(fn ($row) => (array) $row)->values(),
+                'chart' => $section['chart'] ?? null,
+            ])->values(),
+            'routes' => [
+                'show' => route('reports.show', [$module, $report]),
+                'excel' => ($reportConfig['export'] ?? true) && $request->user()->hasPermission('report.export') ? route('reports.export', [$module, $report]) : null,
+                'pdf' => ($reportConfig['export'] ?? true) && $request->user()->hasPermission('report.export') ? route('reports.export.pdf', [$module, $report]) : null,
+            ],
+        ];
+    }
+
+    private function supportReportPayload(ReportFilterRequest $request, string $module, string $report, array $moduleConfig, array $reportConfig, CarbonImmutable $from, CarbonImmutable $to, bool $connected, array $result): array
+    {
+        $monthKeys = collect(range(1, 12))->map(fn (int $month) => 'bulan_'.$month);
+
+        return [
+            'module' => $module,
+            'report' => $report,
+            'moduleLabel' => $moduleConfig['label'],
+            'title' => $reportConfig['label'],
+            'connected' => $connected,
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'summary' => $result['summary'] ?? [],
+            'sections' => collect($result['sections'] ?? [])->map(function (array $section) use ($monthKeys): array {
+                $columns = $section['columns'];
+                $formats = $section['formats'] ?? [];
+                $numericKeys = collect(array_keys($columns))->filter(fn (string $key) => in_array($formats[$key] ?? null, ['number', 'currency'], true));
+                $rows = collect($section['rows'])
+                    ->map(fn ($row) => (array) $row)
+                    ->when($numericKeys->isNotEmpty(), fn ($items) => $items->filter(
+                        fn (array $row) => $numericKeys->contains(fn (string $key) => (float) ($row[$key] ?? 0) > 0)
+                    ))
+                    ->values();
+                $categoryKey = collect(array_keys($columns))->first(fn (string $key) => ! $numericKeys->contains($key) && ! str_contains($key, 'kode')) ?? array_key_first($columns);
+                $monthly = $monthKeys->every(fn (string $key) => array_key_exists($key, $columns));
+                $chartKeys = $monthly
+                    ? $monthKeys
+                    : $numericKeys->reject(fn (string $key) => in_array($key, ['harga', 'dasar'], true))->take(4)->values();
+
+                return [
+                    'title' => $section['title'],
+                    'columns' => $columns,
+                    'formats' => $formats,
+                    'rows' => $rows,
+                    'categoryKey' => $categoryKey,
+                    'chartType' => $monthly ? 'line' : ($chartKeys->count() > 1 ? 'bar' : 'bar'),
+                    'chartKeys' => $chartKeys,
+                    'monthly' => $monthly,
+                ];
+            })->values(),
+            'routes' => [
+                'show' => route('reports.show', [$module, $report]),
+                'excel' => ($reportConfig['export'] ?? true) && $request->user()->hasPermission('report.export') ? route('reports.export', [$module, $report]) : null,
+                'pdf' => ($reportConfig['export'] ?? true) && $request->user()->hasPermission('report.export') ? route('reports.export.pdf', [$module, $report]) : null,
+            ],
+        ];
     }
 }

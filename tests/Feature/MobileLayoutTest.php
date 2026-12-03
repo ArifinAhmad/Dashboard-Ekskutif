@@ -24,12 +24,11 @@ class MobileLayoutTest extends TestCase
             ->get('/dashboard')
             ->assertOk()
             ->assertSee('viewport-fit=cover', false)
-            ->assertSee('mobile-bottom-nav', false)
-            ->assertSee('data-bottom-menu', false)
-            ->assertSee('data-bottom-theme', false)
-            ->assertSee('data-bottom-logout', false)
-            ->assertSee('mobile-drawer-head', false)
-            ->assertSee('dashboard-sidebar', false)
-            ->assertSee('Sembunyikan sidebar');
+            ->assertSee('data-page-section="dashboard"', false)
+            ->assertSee('id="vue-app-layout"', false)
+            ->assertSee('id="vue-sidebar"', false)
+            ->assertSee('id="vue-topbar"', false)
+            ->assertSee('data-frontend-shell', false)
+            ->assertSee('data-session-logout', false);
     }
 }

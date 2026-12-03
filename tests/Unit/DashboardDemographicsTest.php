@@ -17,7 +17,10 @@ class DashboardDemographicsTest extends TestCase
         config(['simrs.cache_store' => 'array']);
         Cache::store('array')->flush();
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(11)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(13)->andReturnUsing(function (string $query): Collection {
+                if (str_contains($query, 'GROUP BY tgl_registrasi')) {
+                    return collect([(object) ['tanggal' => '2026-11-02', 'total' => 10, 'rawat_jalan' => 8, 'rawat_inap' => 1, 'igd' => 1]]);
+                }
                 if (str_contains($query, 'COUNT(*) AS total')) {
                     return collect([(object) ['total' => 10, 'igd' => 2, 'rawat_jalan' => 8, 'pasien_baru' => 3, 'pasien_lama' => 7, 'batal' => 0, 'terlayani' => 10]]);
                 }
@@ -26,6 +29,9 @@ class DashboardDemographicsTest extends TestCase
                 }
                 if (str_contains($query, "k.status = 'KOSONG'")) {
                     return collect([(object) ['total' => 20, 'kosong' => 8, 'terisi' => 10, 'dibersihkan' => 1, 'dibooking' => 1, 'perbaikan' => 0]]);
+                }
+                if (str_contains($query, 'COALESCE(s.nm_sps')) {
+                    return collect([(object) ['nama' => 'dr. Contoh', 'spesialisasi' => 'Dokter Umum', 'total' => 10]]);
                 }
 
                 return collect([(object) ['label' => 'Kategori', 'total' => 10]]);
@@ -40,5 +46,9 @@ class DashboardDemographicsTest extends TestCase
         }
         $this->assertSame(8, (int) $result['beds']->kosong);
         $this->assertSame(10, (int) $result['beds']->terisi);
+        $this->assertSame(10, (int) $result['dailyRegistrations']->first()->total);
+        $this->assertSame('dr. Contoh', $result['topDoctors']->first()->nama);
+        $this->assertTrue($result['dailyRevenue']->isEmpty());
+        $this->assertTrue($result['recentPatients']->isEmpty());
     }
 }

@@ -3,7 +3,6 @@
 @section('content')
 <div class="page-heading admin-heading"><div><span class="eyebrow">SUPER ADMIN</span><h1>Branding aplikasi</h1><p>Kelola identitas visual yang ditampilkan pada login, navigasi, dashboard, dan halaman laporan.</p></div><span class="status ok">Pengaturan sistem</span></div>
 
-@if(session('status'))<div class="alert success">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="alert danger"><strong>Logo tidak dapat disimpan.</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
 <div class="branding-layout">

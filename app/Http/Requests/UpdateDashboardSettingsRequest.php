@@ -16,6 +16,10 @@ class UpdateDashboardSettingsRequest extends FormRequest
         return [
             'refresh_minutes' => ['required', 'integer', 'min:1', 'max:60'],
             'scroll_speed' => ['required', 'integer', 'min:20', 'max:200'],
+            'target_month' => ['required', 'date_format:Y-m'],
+            'ralan_target' => ['required', 'integer', 'min:0', 'max:10000000'],
+            'ranap_target' => ['required', 'integer', 'min:0', 'max:10000000'],
+            'igd_target' => ['required', 'integer', 'min:0', 'max:10000000'],
         ];
     }
 }

@@ -15,6 +15,7 @@ class RbacSeeder extends Seeder
             'pharmacy.view' => 'Lihat farmasi', 'logistics.view' => 'Lihat logistik',
             'quality.view' => 'Lihat mutu dan biaya', 'cashier.view' => 'Lihat kasir',
             'finance.view' => 'Lihat keuangan', 'report.export' => 'Ekspor laporan',
+            'quality-indicator.manage' => 'Kelola Indikator Mutu Nasional',
             'admin.manage' => 'Kelola administrasi',
         ];
         foreach ($permissions as $name => $label) {
@@ -23,15 +24,17 @@ class RbacSeeder extends Seeder
 
         $roles = [
             'super-admin' => array_keys($permissions),
-            'direksi' => array_values(array_filter(array_keys($permissions), fn ($item) => $item !== 'admin.manage')),
+            'direksi' => array_values(array_filter(array_keys($permissions), fn ($item) => ! in_array($item, ['admin.manage', 'quality-indicator.manage'], true))),
             'pelayanan' => ['dashboard.view', 'service.view', 'quality.view', 'report.export'],
             'farmasi' => ['dashboard.view', 'pharmacy.view', 'report.export'],
             'logistik' => ['dashboard.view', 'logistics.view', 'report.export'],
             'keuangan' => ['dashboard.view', 'cashier.view', 'finance.view', 'report.export'],
             'auditor' => ['dashboard.view', 'service.view', 'pharmacy.view', 'logistics.view', 'quality.view', 'cashier.view', 'finance.view'],
+            'sub-admin-mutu' => ['dashboard.view', 'quality.view', 'quality-indicator.manage'],
         ];
         foreach ($roles as $name => $grants) {
-            $role = Role::query()->updateOrCreate(['name' => $name], ['label' => str($name)->replace('-', ' ')->title()]);
+            $label = $name === 'sub-admin-mutu' ? 'Sub Admin Mutu' : str($name)->replace('-', ' ')->title();
+            $role = Role::query()->updateOrCreate(['name' => $name], ['label' => $label]);
             $role->permissions()->sync(Permission::query()->whereIn('name', $grants)->pluck('id'));
         }
     }

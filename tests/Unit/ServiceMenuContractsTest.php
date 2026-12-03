@@ -25,7 +25,7 @@ class ServiceMenuContractsTest extends TestCase
 
     public function test_inpatient_contains_entry_and_discharge_legacy_sections(): void
     {
-        $report = $this->reportWithQueries(17)->get('rawat-inap', $this->date(), $this->date());
+        $report = $this->reportWithQueries(18)->get('rawat-inap', $this->date(), $this->date());
         $titles = collect($report['sections'])->pluck('title');
 
         $this->assertCount(26, $titles);
@@ -58,6 +58,9 @@ class ServiceMenuContractsTest extends TestCase
                 }
                 if (str_contains($query, ' AS ralan')) {
                     return collect([(object) ['label' => 'Data', 'total' => 10, 'ralan' => 6, 'ranap' => 4]]);
+                }
+                if (str_contains($query, 'p.jk AS jenis_kelamin')) {
+                    return collect([(object) ['jenis_kelamin' => 'L', 'total' => 6], (object) ['jenis_kelamin' => 'P', 'total' => 4]]);
                 }
 
                 return collect([(object) ['label' => 'Data', 'total' => 10]]);

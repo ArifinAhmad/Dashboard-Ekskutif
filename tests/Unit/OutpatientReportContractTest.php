@@ -51,6 +51,6 @@ class OutpatientReportContractTest extends TestCase
         $this->assertSame(5, $result['summary']['Pasien lama']);
         $this->assertSame(4, $result['summary']['Pasien laki-laki']);
         $this->assertSame(4, $result['summary']['Pasien perempuan']);
-        $this->assertSame(8, $result['summary']['Terlayani']);
+        $this->assertArrayNotHasKey('Terlayani', $result['summary']);
     }
 }

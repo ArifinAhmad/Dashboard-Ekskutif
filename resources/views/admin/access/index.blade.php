@@ -6,7 +6,6 @@
     <span class="status ok">{{ $users->count() }} pengguna</span>
 </div>
 
-@if(session('status'))<div class="alert success">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="alert danger"><strong>Periksa input berikut:</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
 <div class="admin-tabs" data-tabs>

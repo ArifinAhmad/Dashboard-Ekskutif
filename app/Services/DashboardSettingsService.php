@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\AppSetting;
+use App\Models\DashboardMonthlyTarget;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 
 class DashboardSettingsService
@@ -30,5 +32,26 @@ class DashboardSettingsService
             ['key' => 'dashboard_scroll_speed', 'value' => (string) $scrollSpeed, 'created_at' => now(), 'updated_at' => now()],
         ], ['key'], ['value', 'updated_at']);
         Cache::forget(self::CACHE_KEY);
+    }
+
+    public function targetsFor(CarbonInterface $month): array
+    {
+        $monthKey = $month->copy()->startOfMonth()->toDateString();
+        $target = DashboardMonthlyTarget::query()->whereDate('month', $monthKey)->first();
+
+        return [
+            'month' => $month->format('Y-m'),
+            'ralan_target' => $target?->ralan_target ?? 0,
+            'ranap_target' => $target?->ranap_target ?? 0,
+            'igd_target' => $target?->igd_target ?? 0,
+        ];
+    }
+
+    public function updateTargets(CarbonInterface $month, int $ralanTarget, int $ranapTarget, int $igdTarget): void
+    {
+        DashboardMonthlyTarget::query()->updateOrCreate(
+            ['month' => $month->copy()->startOfMonth()->toDateString()],
+            ['ralan_target' => $ralanTarget, 'ranap_target' => $ranapTarget, 'igd_target' => $igdTarget],
+        );
     }
 }

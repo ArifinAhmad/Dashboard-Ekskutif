@@ -7,13 +7,9 @@ use Carbon\CarbonImmutable;
 class PharmacyReport
 {
     private const TRANSACTIONS = [
-        'pengadaan' => ['header' => 'pembelian', 'detail' => 'detailbeli', 'key' => 'no_faktur', 'date' => 'tgl_beli', 'quantity' => 'jumlah2', 'money' => 'total'],
-        'penerimaan' => ['header' => 'pemesanan', 'detail' => 'detailpesan', 'key' => 'no_faktur', 'date' => 'tgl_pesan', 'quantity' => 'jumlah2', 'money' => 'total'],
         'hibah' => ['header' => 'hibah_obat_bhp', 'detail' => 'detailhibah_obat_bhp', 'key' => 'no_hibah', 'date' => 'tgl_hibah', 'quantity' => 'jumlah2', 'money' => 'subtotaldiakui'],
         'penjualan' => ['header' => 'penjualan', 'detail' => 'detailjual', 'key' => 'nota_jual', 'date' => 'tgl_jual', 'quantity' => 'jumlah', 'money' => 'total', 'where' => "h.status = 'Sudah Dibayar'"],
-        'piutang' => ['header' => 'piutang', 'detail' => 'detailpiutang', 'key' => 'nota_piutang', 'date' => 'tgl_piutang', 'quantity' => 'jumlah', 'money' => 'total'],
         'stok-keluar' => ['header' => 'pengeluaran_obat_bhp', 'detail' => 'detail_pengeluaran_obat_bhp', 'key' => 'no_keluar', 'date' => 'tanggal', 'quantity' => 'jumlah', 'money' => 'total'],
-        'retur-supplier' => ['header' => 'returbeli', 'detail' => 'detreturbeli', 'key' => 'no_retur_beli', 'date' => 'tgl_retur', 'quantity' => 'jml_retur2', 'money' => 'total'],
         'retur-pasien' => ['header' => 'returjual', 'detail' => 'detreturjual', 'key' => 'no_retur_jual', 'date' => 'tgl_retur', 'quantity' => 'jml_retur', 'money' => 'subtotal'],
     ];
 
@@ -25,8 +21,7 @@ class PharmacyReport
             'sisa-stok' => $this->stock(),
             'darurat-stok' => $this->defecta(),
             'kedaluwarsa' => $this->expired($from, $to),
-            'stok-tidak-bergerak' => $this->inactiveStock(),
-            'pengadaan', 'penerimaan', 'hibah', 'penjualan', 'piutang', 'stok-keluar', 'retur-supplier', 'retur-pasien' => $this->transaction($report, $from, $to),
+            'hibah', 'penjualan', 'stok-keluar', 'retur-pasien' => $this->transaction($report, $from, $to),
             'pemberian-obat' => $this->medicineUsage($from, $to),
             'obat-per-poli' => $this->medicineBy('poli', $from, $to),
             'obat-per-dokter' => $this->medicineBy('dokter', $from, $to),
@@ -116,28 +111,6 @@ class PharmacyReport
         ];
     }
 
-    private function inactiveStock(): array
-    {
-        $rows = $this->simrs->select(<<<'SQL'
-            SELECT b.kode_brng, b.nama_brng, s.satuan, j.nama AS jenis, k.nama AS kategori, g.nama AS golongan,
-                COALESCE(st.stok, 0) AS stok, b.dasar AS harga, COALESCE(st.stok, 0) * b.dasar AS nilai_aset,
-                mv.aktivitas_terakhir
-            FROM databarang b INNER JOIN kodesatuan s ON s.kode_sat = b.kode_sat INNER JOIN jenis j ON j.kdjns = b.kdjns
-            INNER JOIN kategori_barang k ON k.kode = b.kode_kategori INNER JOIN golongan_barang g ON g.kode = b.kode_golongan
-            LEFT JOIN (SELECT gb.kode_brng, SUM(gb.stok) AS stok FROM gudangbarang gb INNER JOIN bangsal ba ON ba.kd_bangsal = gb.kd_bangsal WHERE ba.status = '1' AND gb.no_batch = '' AND gb.no_faktur = '' GROUP BY gb.kode_brng) st ON st.kode_brng = b.kode_brng
-            LEFT JOIN (SELECT kode_brng, MAX(tanggal) AS aktivitas_terakhir FROM riwayat_barang_medis WHERE posisi <> 'Opname' GROUP BY kode_brng) mv ON mv.kode_brng = b.kode_brng
-            WHERE b.status = '1' AND st.stok > 0
-                AND (mv.aktivitas_terakhir IS NULL OR mv.aktivitas_terakhir < DATE_SUB(CURRENT_DATE, INTERVAL 1 MONTH))
-            ORDER BY aktivitas_terakhir, b.nama_brng
-        SQL);
-
-        return ['summary' => ['Item tidak bergerak' => $rows->count(), 'Nilai aset' => $rows->sum('nilai_aset')], 'sections' => [[
-            'title' => 'Stok tidak bergerak lebih dari satu bulan',
-            'columns' => ['kode_brng' => 'Kode', 'nama_brng' => 'Nama Barang', 'jenis' => 'Jenis', 'kategori' => 'Kategori', 'golongan' => 'Golongan', 'satuan' => 'Satuan', 'stok' => 'Stok', 'harga' => 'Harga', 'nilai_aset' => 'Nilai Aset', 'aktivitas_terakhir' => 'Aktivitas Terakhir'],
-            'formats' => ['stok' => 'number', 'harga' => 'currency', 'nilai_aset' => 'currency'], 'rows' => $rows,
-        ]]];
-    }
-
     private function transaction(string $report, CarbonImmutable $from, CarbonImmutable $to): array
     {
         $config = self::TRANSACTIONS[$report];
@@ -201,7 +174,7 @@ class PharmacyReport
     private function vendors(int $year): array
     {
         $monthCases = collect(range(1, 12))->map(fn ($month) => "COALESCE(SUM(CASE WHEN a.bulan = {$month} THEN a.total ELSE 0 END), 0) AS bulan_{$month}")->implode(', ');
-        $rows = $this->simrs->select("SELECT s.kode_suplier, s.nama_suplier, {$monthCases}, COALESCE(SUM(a.total), 0) AS total FROM datasuplier s LEFT JOIN (SELECT p.kode_suplier, MONTH(p.tgl_pesan) AS bulan, SUM(d.total) AS total FROM pemesanan p INNER JOIN detailpesan d ON d.no_faktur = p.no_faktur WHERE p.tgl_pesan >= ? AND p.tgl_pesan < ? GROUP BY p.kode_suplier, MONTH(p.tgl_pesan)) a ON a.kode_suplier = s.kode_suplier GROUP BY s.kode_suplier, s.nama_suplier ORDER BY s.nama_suplier", ["{$year}-01-01", ($year + 1).'-01-01']);
+        $rows = $this->simrs->select("SELECT s.kode_suplier, s.nama_suplier, {$monthCases}, COALESCE(SUM(a.total), 0) AS total FROM datasuplier s LEFT JOIN (SELECT p.kode_suplier, MONTH(p.tgl_pesan) AS bulan, SUM(d.total) AS total FROM pemesanan p INNER JOIN detailpesan d ON d.no_faktur = p.no_faktur WHERE p.tgl_pesan >= ? AND p.tgl_pesan < ? GROUP BY p.kode_suplier, MONTH(p.tgl_pesan)) a ON a.kode_suplier = s.kode_suplier GROUP BY s.kode_suplier, s.nama_suplier HAVING total > 0 ORDER BY s.nama_suplier", ["{$year}-01-01", ($year + 1).'-01-01']);
         $columns = ['kode_suplier' => 'Kode', 'nama_suplier' => 'Vendor'];
         $formats = ['total' => 'currency'];
         foreach (['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'] as $index => $label) {

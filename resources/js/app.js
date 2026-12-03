@@ -1,6 +1,54 @@
 document.documentElement.dataset.theme = localStorage.getItem('ee-theme') || 'light';
 document.documentElement.classList.toggle('sidebar-collapsed', localStorage.getItem('dashboard-sidebar') === 'collapsed');
 
+const shellRoot = document.querySelector('#vue-app-layout');
+if (shellRoot) {
+    Promise.all([import('vue'), import('./components/layout/AppLayout.vue')]).then(([{ createApp }, { default: AppLayout }]) => {
+        const shell = JSON.parse(document.querySelector('[data-frontend-shell]')?.textContent || '{}');
+        createApp(AppLayout, { shell }).mount(shellRoot);
+    }).catch((error) => console.error('Vue application shell failed to mount.', error));
+}
+
+const dashboardRoot = document.querySelector('[data-dashboard-vue-root]');
+if (dashboardRoot) {
+    Promise.all([import('vue'), import('./components/dashboard/DashboardApp.vue')]).then(([{ createApp }, { default: DashboardApp }]) => {
+        const props = JSON.parse(document.querySelector('[data-dashboard-initial-state]')?.textContent || '{}');
+        createApp(DashboardApp, props).mount(dashboardRoot);
+    }).catch((error) => console.error('Vue dashboard failed to mount.', error));
+}
+
+const serviceReportRoot = document.querySelector('[data-service-report-vue-root]');
+if (serviceReportRoot) {
+    Promise.all([import('vue'), import('./components/reports/ServiceReportDashboard.vue')]).then(([{ createApp }, { default: ServiceReportDashboard }]) => {
+        const props = JSON.parse(document.querySelector('[data-service-report-initial-state]')?.textContent || '{}');
+        createApp(ServiceReportDashboard, props).mount(serviceReportRoot);
+    }).catch((error) => console.error('Vue service report failed to mount.', error));
+}
+
+const administrativeReportRoot = document.querySelector('[data-administrative-report-vue-root]');
+if (administrativeReportRoot) {
+    Promise.all([import('vue'), import('./components/reports/AdministrativeReportDashboard.vue')]).then(([{ createApp }, { default: AdministrativeReportDashboard }]) => {
+        const props = JSON.parse(document.querySelector('[data-administrative-report-initial-state]')?.textContent || '{}');
+        createApp(AdministrativeReportDashboard, props).mount(administrativeReportRoot);
+    }).catch((error) => console.error('Vue administrative report failed to mount.', error));
+}
+
+const supportReportRoot = document.querySelector('[data-support-report-vue-root]');
+if (supportReportRoot) {
+    Promise.all([import('vue'), import('./components/reports/SupportReportDashboard.vue')]).then(([{ createApp }, { default: SupportReportDashboard }]) => {
+        const props = JSON.parse(document.querySelector('[data-support-report-initial-state]')?.textContent || '{}');
+        createApp(SupportReportDashboard, props).mount(supportReportRoot);
+    }).catch((error) => console.error('Vue support report failed to mount.', error));
+}
+
+const uppRoot = document.querySelector('[data-upp-vue-root]');
+if (uppRoot) {
+    Promise.all([import('vue'), import('./components/FormUpp.vue')]).then(([{ createApp }, { default: FormUpp }]) => {
+        const props = JSON.parse(document.querySelector('[data-upp-initial-state]')?.textContent || '{}');
+        createApp(FormUpp, props).mount(uppRoot);
+    }).catch((error) => console.error('UPP Vue component failed to mount.', error));
+}
+
 const sidebar = document.querySelector('#sidebar');
 const menuButton = document.querySelector('[data-menu-toggle]');
 const desktopSidebar = window.matchMedia('(min-width: 1001px)');
@@ -34,6 +82,14 @@ syncSidebarButton();
 document.querySelectorAll('[data-menu-close]').forEach((button) => button.addEventListener('click', () => setMenuOpen(false)));
 document.querySelector('[data-bottom-menu]')?.addEventListener('click', () => setMenuOpen(true));
 sidebar?.querySelectorAll('a').forEach((link) => link.addEventListener('click', () => setMenuOpen(false)));
+document.querySelector('[data-sidebar-search]')?.addEventListener('input', (event) => {
+    const query = event.currentTarget.value.trim().toLocaleLowerCase('id-ID');
+    document.querySelectorAll('[data-sidebar-nav] > .nav-link, [data-sidebar-nav] > .nav-group').forEach((item) => {
+        const matches = !query || item.textContent.toLocaleLowerCase('id-ID').includes(query);
+        item.hidden = !matches;
+        if (query && matches && item.matches('details')) item.open = true;
+    });
+});
 document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') setMenuOpen(false);
 });
@@ -45,6 +101,28 @@ const toggleTheme = () => {
 };
 document.querySelector('[data-theme-toggle]')?.addEventListener('click', toggleTheme);
 document.querySelector('[data-bottom-theme]')?.addEventListener('click', toggleTheme);
+document.querySelectorAll('[data-display-filter]').forEach((form) => {
+    const updateFields = () => {
+        const mode = form.querySelector('[name="display_mode"]:checked')?.value || 'today';
+        form.querySelectorAll('[data-display-fields]').forEach((group) => {
+            const active = group.dataset.displayFields === mode;
+            group.hidden = !active;
+            group.querySelectorAll('input').forEach((input) => { input.disabled = !active; });
+        });
+    };
+    form.querySelectorAll('[name="display_mode"]').forEach((input) => input.addEventListener('change', updateFields));
+    updateFields();
+});
+document.querySelectorAll('[data-ikm-form], [data-scale-form]').forEach((form) => {
+    const achievement = form.querySelector('[data-ikm-achievement], [data-scale-source]');
+    const scale = form.querySelector('[data-ikm-scale], [data-scale-result]');
+    const updateScale = () => {
+        const value = Math.min(100, Math.max(0, Number(achievement?.value || 0)));
+        if (scale) scale.value = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value / 25);
+    };
+    achievement?.addEventListener('input', updateScale);
+    updateScale();
+});
 document.querySelector('[data-bottom-logout]')?.addEventListener('click', () => document.querySelector('[data-session-logout]')?.requestSubmit());
 
 const sessionLifetime = Number(document.body.dataset.sessionLifetime || 0) * 60 * 1000;
@@ -186,9 +264,42 @@ document.querySelectorAll('[data-modal-open]').forEach((button) => {
 document.querySelectorAll('.app-modal').forEach((modal) => {
     modal.querySelectorAll('[data-modal-close]').forEach((button) => button.addEventListener('click', () => modal.close()));
     modal.addEventListener('click', (event) => {
-        const bounds = modal.getBoundingClientRect();
-        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) modal.close();
+        if (event.target === modal) modal.close();
     });
+});
+document.querySelectorAll('[data-modal-auto-open]').forEach((modal) => {
+    if (!modal.open) modal.showModal();
+});
+document.querySelectorAll('[data-success-toast]').forEach((toast) => {
+    const close = toast.querySelector('[data-success-toast-close]');
+    const duration = 5000;
+    let timer;
+    let startedAt;
+    let remaining = duration;
+    const dismiss = () => {
+        if (toast.classList.contains('leaving')) return;
+        window.clearTimeout(timer);
+        toast.classList.add('leaving');
+        window.setTimeout(() => toast.remove(), window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220);
+    };
+    const start = () => {
+        window.clearTimeout(timer);
+        startedAt = Date.now();
+        timer = window.setTimeout(dismiss, remaining);
+        toast.classList.remove('paused');
+    };
+    const pause = () => {
+        window.clearTimeout(timer);
+        remaining = Math.max(0, remaining - (Date.now() - startedAt));
+        toast.classList.add('paused');
+    };
+    close?.addEventListener('click', dismiss);
+    toast.addEventListener('pointerenter', pause);
+    toast.addEventListener('pointerleave', start);
+    toast.addEventListener('focusin', pause);
+    toast.addEventListener('focusout', start);
+    window.requestAnimationFrame(() => toast.classList.add('visible'));
+    start();
 });
 
 document.querySelectorAll('[data-load-more-table]').forEach((container) => {
@@ -339,4 +450,182 @@ document.querySelectorAll('[data-patient-map]').forEach((element) => {
         loadPatientMap(element);
     }, { rootMargin: '500px 0px' });
     observer.observe(element);
+});
+
+let currentStatisticsPayload = {};
+const statisticsPanel = document.querySelector('[data-service-statistics]');
+if (statisticsPanel) {
+    let chart;
+    let payload = JSON.parse(statisticsPanel.dataset.chartPayload || '{}');
+    currentStatisticsPayload = payload;
+    const colors = ['#2bc155', '#7c5ce5', '#ff7a59'];
+    const seriesFor = () => [
+        { name: 'Rawat Jalan', data: (payload.series || []).map((row) => Number(row.ralan)) },
+        { name: 'Rawat Inap', data: (payload.series || []).map((row) => Number(row.ranap)) },
+        { name: 'IGD', data: (payload.series || []).map((row) => Number(row.igd)) },
+    ];
+    const loadChart = async () => {
+        const { default: ApexCharts } = await import('apexcharts');
+        const dark = document.documentElement.dataset.theme === 'dark';
+        chart = new ApexCharts(statisticsPanel.querySelector('[data-service-chart]'), {
+            chart: { type: 'line', height: 350, toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', foreColor: dark ? '#9fb2a8' : '#8a93a3' },
+            series: seriesFor(), colors, stroke: { curve: 'smooth', width: 3 }, markers: { size: 4, hover: { size: 6 } },
+            xaxis: { categories: (payload.series || []).map((row) => row.label), axisBorder: { show: false }, axisTicks: { show: false } },
+            yaxis: { min: 0, labels: { formatter: (value) => Math.round(value).toLocaleString('id-ID') } },
+            grid: { borderColor: dark ? 'rgba(159,178,168,.12)' : 'rgba(138,147,163,.15)', strokeDashArray: 4 },
+            legend: { show: false },
+            tooltip: { shared: true, intersect: false, theme: dark ? 'dark' : 'light', y: { formatter: (value) => `${Number(value).toLocaleString('id-ID')} kunjungan` } },
+            dataLabels: { enabled: false },
+            noData: { text: 'Belum ada data pelayanan' },
+        });
+        await chart.render();
+    };
+    loadChart();
+
+    const refresh = async () => {
+        const period = statisticsPanel.querySelector('[data-service-period].active')?.dataset.servicePeriod || 'monthly';
+        const year = statisticsPanel.querySelector('[data-service-year]').value;
+        const month = statisticsPanel.querySelector('[data-service-month]').value;
+        const params = new URLSearchParams({ period, year, month, to: new Date().toISOString().slice(0, 10) });
+        statisticsPanel.classList.add('loading');
+        try {
+            const response = await fetch(`${payload.endpoint}?${params}`, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!response.ok) throw new Error('Data statistik tidak dapat dimuat.');
+            payload = { ...payload, ...await response.json() };
+            currentStatisticsPayload = payload;
+            await chart?.updateOptions({ xaxis: { categories: payload.series.map((row) => row.label) } });
+            await chart?.updateSeries(seriesFor());
+        } finally {
+            statisticsPanel.classList.remove('loading');
+        }
+    };
+    statisticsPanel.querySelectorAll('[data-service-period]').forEach((button) => button.addEventListener('click', () => {
+        statisticsPanel.querySelectorAll('[data-service-period]').forEach((item) => item.classList.toggle('active', item === button));
+        refresh();
+    }));
+    statisticsPanel.querySelector('[data-service-year]')?.addEventListener('change', refresh);
+    statisticsPanel.querySelector('[data-service-month]')?.addEventListener('change', refresh);
+}
+
+const targetModal = document.querySelector('[data-target-modal]');
+const setTargetModal = (open) => {
+    if (!targetModal) return;
+    targetModal.hidden = !open;
+    document.body.classList.toggle('modal-open', open);
+};
+document.querySelector('[data-target-modal-open]')?.addEventListener('click', () => setTargetModal(true));
+document.querySelectorAll('[data-target-modal-close]').forEach((button) => button.addEventListener('click', () => setTargetModal(false)));
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') setTargetModal(false); });
+document.querySelector('[data-target-form]')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = form.querySelector('[type="submit"]');
+    const message = form.querySelector('[data-target-form-message]');
+    submit.disabled = true;
+    message.textContent = '';
+    try {
+        const response = await fetch(form.dataset.endpoint, {
+            method: 'PUT',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '' },
+            body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || 'Target tidak dapat disimpan.');
+        const actualKeys = { ralan: 'ralan_month', ranap: 'ranap_month', igd: 'igd_month' };
+        document.querySelectorAll('[data-target-card]').forEach((card) => {
+            const key = card.dataset.targetCard;
+            const target = Number(result.targets[`${key}_target`] || 0);
+            const actual = Number(currentStatisticsPayload?.summary?.[actualKeys[key]] || card.querySelector('[data-target-actual]')?.textContent.replace(/\D/g, '') || 0);
+            const percentage = target > 0 ? Math.min(100, Math.round(actual / target * 100)) : 0;
+            card.querySelector('[data-target-value]').textContent = target.toLocaleString('id-ID');
+            card.querySelector('[data-target-percentage]').textContent = `${percentage}%`;
+            card.querySelector('.segmented-gauge')?.style.setProperty('--gauge-value', percentage);
+        });
+        message.textContent = result.message;
+        window.setTimeout(() => setTargetModal(false), 700);
+    } catch (error) {
+        message.textContent = error.message;
+    } finally {
+        submit.disabled = false;
+    }
+});
+
+document.querySelectorAll('[data-report-chart]').forEach(async (panel) => {
+    const canvas = panel.querySelector('[data-report-chart-canvas]');
+    if (!canvas) return;
+    try {
+        const payload = JSON.parse(panel.querySelector('[data-chart-json]')?.textContent || '{}');
+        const categories = Array.isArray(payload.categories) ? payload.categories.map((value) => String(value || '-')) : [];
+        const normalizedSeries = Array.isArray(payload.series) ? payload.series.map((series) => ({
+            name: String(series.name || 'Jumlah'),
+            data: Array.isArray(series.data) ? series.data.map((value) => Number.isFinite(Number(value)) ? Number(value) : 0) : [],
+        })) : [];
+        const totals = Array.isArray(payload.totals) ? payload.totals.map((value) => Number.isFinite(Number(value)) ? Number(value) : 0) : [];
+        if (!categories.length || !normalizedSeries.length) throw new Error('Payload grafik tidak memiliki kategori atau seri.');
+        const { default: ApexCharts } = await import('apexcharts');
+        const dark = document.documentElement.dataset.theme === 'dark';
+        const formatValue = (value) => payload.format === 'currency' ? `Rp ${Number(value).toLocaleString('id-ID')}` : `${Number(value).toLocaleString('id-ID')}`;
+        const colors = ['#2bc155', '#7c5ce5', '#ff7a59', '#4a90e2', '#ffb64d', '#19b5a5', '#e85aad', '#6574cd', '#8bc34a', '#9c6b4f', '#26a7df', '#ef5350'];
+        const optionsFor = (type) => {
+            const scalarValid = totals.length === categories.length && totals.some((value) => value !== 0);
+            const circular = ['pie', 'donut'].includes(type) && scalarValid;
+            const resolvedType = circular ? type : (['pie', 'donut'].includes(type) ? 'bar' : type);
+            const polar = resolvedType === 'polarArea';
+            const radial = resolvedType === 'radar' || polar;
+            const scalarSeries = circular || polar;
+            const line = ['line', 'area'].includes(resolvedType);
+            return {
+                chart: { type: resolvedType, height: circular || radial || line ? 430 : Math.min(1400, Math.max(360, categories.length * 52)), toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', foreColor: dark ? '#aebcb3' : '#7f8a83' },
+                series: scalarSeries ? totals : normalizedSeries,
+                labels: categories,
+                colors,
+                fill: resolvedType === 'area' ? { type: 'gradient', gradient: { shadeIntensity: .25, opacityFrom: .42, opacityTo: .05, stops: [0, 90, 100] } } : undefined,
+                stroke: line ? { curve: 'smooth', width: 3 } : (resolvedType === 'radar' ? { width: 2 } : undefined),
+                markers: { size: line ? 4 : 0, hover: { size: line ? 6 : 0 } },
+                plotOptions: circular ? { pie: { expandOnClick: true, donut: { size: resolvedType === 'donut' ? '56%' : '0%' } } } : (resolvedType === 'bar' ? { bar: { horizontal: true, borderRadius: 5, barHeight: '68%' } } : undefined),
+                dataLabels: { enabled: circular, formatter: (value) => `${Number(value).toFixed(1)}%`, style: { fontSize: '11px', fontWeight: 700 } },
+                xaxis: scalarSeries ? undefined : { categories, labels: line || resolvedType === 'radar' ? { rotate: -35, hideOverlappingLabels: true } : { formatter: formatValue }, axisBorder: { show: false }, axisTicks: { show: false } },
+                yaxis: circular || radial ? undefined : { labels: line ? { formatter: formatValue } : { maxWidth: 190 } },
+                grid: { borderColor: dark ? 'rgba(159,178,168,.12)' : 'rgba(138,147,163,.14)', strokeDashArray: 4 },
+                legend: { position: scalarSeries || radial ? 'bottom' : 'top', horizontalAlign: scalarSeries || radial ? 'center' : 'left', fontSize: '11px' },
+                tooltip: { shared: !scalarSeries && !radial, intersect: scalarSeries || radial, theme: dark ? 'dark' : 'light', y: { formatter: formatValue } },
+                responsive: scalarSeries ? [{ breakpoint: 620, options: { chart: { height: 380 }, legend: { fontSize: '10px' } } }] : [],
+                noData: { text: 'Tidak ada data' },
+            };
+        };
+        const render = async (type) => {
+            const instance = new ApexCharts(canvas, optionsFor(type));
+            await instance.render();
+            return instance;
+        };
+        try {
+            panel.chartInstance = await render(payload.type);
+        } catch (primaryError) {
+            canvas.replaceChildren();
+            panel.chartInstance = await render('bar');
+            panel.querySelector('.chart-type-badge')?.replaceChildren('BAR');
+            const hint = panel.querySelector('.report-chart-hint');
+            if (hint) hint.textContent = 'Visualisasi disesuaikan otomatis ke grafik batang yang kompatibel.';
+            console.warn(`Chart type ${payload.type} failed; rendered compatible bar chart.`, primaryError);
+        }
+    } catch (error) {
+        const numbers = panel.querySelector('[data-report-number-view]');
+        const hint = panel.querySelector('.report-chart-hint');
+        canvas.hidden = true;
+        if (numbers) numbers.hidden = false;
+        panel.querySelectorAll('[data-chart-view]').forEach((button) => button.classList.toggle('active', button.dataset.chartView === 'numbers'));
+        if (hint) hint.textContent = 'Data ditampilkan dalam mode Angka.';
+        console.error('Report chart failed to render.', error);
+    }
+});
+
+document.querySelectorAll('[data-report-chart]').forEach((panel) => {
+    const canvas = panel.querySelector('[data-report-chart-canvas]');
+    const numbers = panel.querySelector('[data-report-number-view]');
+    panel.querySelectorAll('[data-chart-view]').forEach((button) => button.addEventListener('click', () => {
+        const showNumbers = button.dataset.chartView === 'numbers';
+        panel.querySelectorAll('[data-chart-view]').forEach((item) => item.classList.toggle('active', item === button));
+        if (canvas) canvas.hidden = showNumbers;
+        if (numbers) numbers.hidden = !showNumbers;
+    }));
 });

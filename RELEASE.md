@@ -53,6 +53,7 @@ npm audit
 - [ ] Uji restore terakhir masih dalam periode kebijakan dan memenuhi RPO/RTO.
 - [ ] Migration direview, backward-compatible selama rolling deploy bila diperlukan, dan memiliki rencana rollback/roll-forward.
 - [ ] Target migration diverifikasi sebagai database aplikasi, bukan `simrs`.
+- [ ] Migration lokal `dashboard_monthly_targets` telah dijalankan pada database aplikasi untuk target pelayanan bulanan.
 - [ ] Akun `simrs` diverifikasi hanya memiliki `SELECT` pada tabel/view yang diperlukan.
 - [ ] Tidak ada migration, seeder, DDL, atau operasi tulis yang diarahkan ke `simrs`.
 - [ ] Query baru ditinjau dengan `EXPLAIN` pada dataset representatif dan mendapat persetujuan DBA bila berat.
@@ -89,10 +90,14 @@ php artisan db:seed --class=Database\\Seeders\\SuperAdminSeeder --database=<kone
 
 - [ ] TLS, sertifikat, DNS, web server, PHP-FPM, dan health check siap.
 - [ ] Redis tersedia dan sehat untuk `SIMRS_CACHE_STORE=redis`; fallback nonproduksi ditetapkan eksplisit bila Redis tidak tersedia.
+- [ ] `php artisan cache:check-redis` berhasil menguji set/get/forget dan distributed lock sebelum traffic dialihkan.
+- [ ] Environment lama yang masih menetapkan `REDIS_CLIENT=phpredis` diubah menjadi `REDIS_CLIENT=predis`, kecuali ekstensi PHP Redis memang terpasang pada runtime web dan CLI.
+- [ ] `CACHE_STORE=redis`, `SIMRS_CACHE_STORE=redis`, `REDIS_DB=0`, dan `REDIS_CACHE_DB=1` telah diverifikasi setelah `php artisan config:cache`.
 - [ ] Database aplikasi, koneksi SIMRS read-only, cache, queue, scheduler, storage privat, mail/notifikasi, dan monitoring sehat.
 - [ ] Worker queue menggunakan revision aplikasi yang sama dengan web.
 - [ ] Scheduler berjalan tunggal sesuai topology dan housekeeping ekspor dijadwalkan.
 - [ ] `php artisan schedule:list` menampilkan `simrs:warm-dashboard` setiap lima menit dan cron menjalankan `php artisan schedule:run` setiap menit.
+- [ ] Rollback darurat cache dilakukan secara eksplisit dengan `CACHE_STORE=database` dan `SIMRS_CACHE_STORE=database`, lalu `php artisan optimize:clear`; jangan membuat fallback otomatis per request.
 - [ ] Kapasitas disk, koneksi database, memory, timeout, dan concurrency memenuhi hasil capacity test.
 - [ ] Risiko supplier/cloud dan status layanan dependency telah ditinjau.
 

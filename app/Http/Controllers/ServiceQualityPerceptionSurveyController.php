@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\ServiceQualityPerceptionSurveyRequest;
+use App\Models\ServiceQualityPerceptionSurvey;
+use App\Services\AuditService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class ServiceQualityPerceptionSurveyController extends Controller
+{
+    public function index(Request $request): View
+    {
+        abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
+        $validated = $request->validate(['year' => ['nullable', 'integer', 'min:2000', 'max:2100']]);
+        $year = (int) ($validated['year'] ?? now()->year);
+        $surveys = ServiceQualityPerceptionSurvey::query()->where('year', $year)->orderBy('quarter')->get();
+
+        return view('quality-indicators.spkp', compact('surveys', 'year'));
+    }
+
+    public function store(ServiceQualityPerceptionSurveyRequest $request, AuditService $audit): RedirectResponse
+    {
+        $survey = ServiceQualityPerceptionSurvey::query()->create($request->validated() + [
+            'created_by' => $request->user()->id,
+            'updated_by' => $request->user()->id,
+        ]);
+        $audit->record($request, 'spkp.created', 'quality', $this->context($survey));
+
+        return back()->with('status', 'Survei Persepsi Kualitas Pelayanan berhasil disimpan.');
+    }
+
+    public function update(ServiceQualityPerceptionSurveyRequest $request, ServiceQualityPerceptionSurvey $spkpSurvey, AuditService $audit): RedirectResponse
+    {
+        $spkpSurvey->update($request->validated() + ['updated_by' => $request->user()->id]);
+        $audit->record($request, 'spkp.updated', 'quality', $this->context($spkpSurvey));
+
+        return back()->with('status', 'Survei Persepsi Kualitas Pelayanan berhasil diperbarui.');
+    }
+
+    public function destroy(Request $request, ServiceQualityPerceptionSurvey $spkpSurvey, AuditService $audit): RedirectResponse
+    {
+        abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
+        $context = $this->context($spkpSurvey);
+        $spkpSurvey->delete();
+        $audit->record($request, 'spkp.deleted', 'quality', $context);
+
+        return back()->with('status', 'Survei Persepsi Kualitas Pelayanan berhasil dihapus.');
+    }
+
+    private function context(ServiceQualityPerceptionSurvey $survey): array
+    {
+        return [
+            'survey_id' => $survey->id,
+            'year' => $survey->year,
+            'quarter' => $survey->quarter,
+            'achievement_100' => (float) $survey->achievement_100,
+            'achievement_4' => $survey->achievement_4,
+        ];
+    }
+}

@@ -18,7 +18,7 @@ class ReportPaginationPerformanceTest extends TestCase
     public function test_only_ten_report_rows_are_rendered_per_section(): void
     {
         $user = User::factory()->create();
-        $permission = Permission::query()->create(['name' => 'service.view', 'label' => 'Pelayanan']);
+        $permission = Permission::query()->create(['name' => 'quality.view', 'label' => 'Mutu']);
         $role = Role::query()->create(['name' => 'direksi', 'label' => 'Direksi']);
         $role->permissions()->attach($permission);
         $user->roles()->attach($role);
@@ -33,7 +33,7 @@ class ReportPaginationPerformanceTest extends TestCase
             ]);
         });
 
-        $response = $this->actingAs($user)->get('/laporan/pelayanan/rawat-jalan?from=2026-09-23&to=2026-09-23');
+        $response = $this->actingAs($user)->get('/laporan/mutu/pelayanan-poli?from=2026-09-23&to=2026-09-23');
 
         $response->assertOk()
             ->assertHeaderContains('Cache-Control', 'no-store')
@@ -42,14 +42,14 @@ class ReportPaginationPerformanceTest extends TestCase
             ->assertSee('Data 46')
             ->assertDontSee('Data 45')
             ->assertSee('Tampilkan 10 berikutnya')
-            ->assertSee('data-load-more-url="/laporan/pelayanan/rawat-jalan/data"', false)
-            ->assertSee('href="http://localhost/laporan/pelayanan/rawat-jalan?', false);
+            ->assertSee('data-load-more-url="/laporan/mutu/pelayanan-poli/data"', false)
+            ->assertSee('href="http://localhost/laporan/mutu/pelayanan-poli?', false);
     }
 
     public function test_report_rows_can_be_sorted_ascending_when_requested(): void
     {
         $user = User::factory()->create();
-        $permission = Permission::query()->create(['name' => 'service.view', 'label' => 'Pelayanan']);
+        $permission = Permission::query()->create(['name' => 'quality.view', 'label' => 'Mutu']);
         $role = Role::query()->create(['name' => 'direksi', 'label' => 'Direksi']);
         $role->permissions()->attach($permission);
         $user->roles()->attach($role);
@@ -64,7 +64,7 @@ class ReportPaginationPerformanceTest extends TestCase
             ]);
         });
 
-        $response = $this->actingAs($user)->get('/laporan/pelayanan/rawat-jalan?from=2026-09-23&to=2026-09-23&section_sort[0]=total&section_direction[0]=asc');
+        $response = $this->actingAs($user)->get('/laporan/mutu/pelayanan-poli?from=2026-09-23&to=2026-09-23&section_sort[0]=total&section_direction[0]=asc');
 
         $response->assertOk()->assertSee('Data 1')->assertSee('Data 10')->assertDontSee('Data 11');
     }
@@ -72,7 +72,7 @@ class ReportPaginationPerformanceTest extends TestCase
     public function test_stock_report_defaults_to_highest_available_stock(): void
     {
         $user = User::factory()->create();
-        $permission = Permission::query()->create(['name' => 'service.view', 'label' => 'Pelayanan']);
+        $permission = Permission::query()->create(['name' => 'quality.view', 'label' => 'Mutu']);
         $role = Role::query()->create(['name' => 'direksi', 'label' => 'Direksi']);
         $role->permissions()->attach($permission);
         $user->roles()->attach($role);
@@ -87,7 +87,7 @@ class ReportPaginationPerformanceTest extends TestCase
             ]);
         });
 
-        $response = $this->actingAs($user)->get('/laporan/pelayanan/rawat-jalan?from=2026-09-23&to=2026-09-23');
+        $response = $this->actingAs($user)->get('/laporan/mutu/pelayanan-poli?from=2026-09-23&to=2026-09-23');
 
         $response->assertOk()->assertSee('Obat 15')->assertSee('Obat 6')->assertDontSee('Obat 5');
     }

@@ -34,7 +34,12 @@ flowchart LR
 ### Target yang Memerlukan Keputusan/Implementasi
 
 - Blade dengan UI server-driven; Livewire dan Alpine dapat dipilih setelah evaluasi kebutuhan interaksi.
-- Chart.js untuk chart standar dengan tabel ekuivalen.
+- ApexCharts untuk grafik interaktif dashboard pelayanan, dimuat sebagai dynamic chunk Vite.
+- Vue 3 Composition API (`<script setup>`) untuk modul UPP reaktif; komponen dimount dinamis dari `resources/js/app.js` dan memakai Axios untuk lookup serta CRUD JSON tanpa reload.
+- Shell autentikasi memakai Vue Teleport ke target sidebar/topbar Blade agar halaman laporan dan administrasi tetap server-rendered. Navigasi diserialisasi Laravel setelah filter permission melalui `FrontendContext`; dashboard merupakan Vue island terpisah dengan Tailwind 4, Heroicons, dan vue3-apexcharts.
+- Komponen Vue dimuat dinamis hanya ketika mount point tersedia. Shell, dashboard, dan UPP adalah aplikasi Vue independen sehingga kegagalan atau lifecycle satu island tidak mengganti DOM Blade milik island lain.
+- Tiga laporan pelayanan utama memakai `ServiceReportDashboard.vue`. `ReportController` memetakan hasil query/cache mentah ke DTO view-only; query, cache, Excel, dan PDF tetap memakai kontrak laporan asli. Renderer SVG native pelayanan lama dihapus, sedangkan renderer generic tetap dipakai laporan chart nonpelayanan.
+- Laporan Penunjang aktif memakai `SupportReportDashboard.vue`: Laravel mengirim summary, section, column/format metadata, category key, chart keys, serta rows. Vue membatasi grafik ke kategori teratas namun tabel tetap menampilkan seluruh data.
 - Redis untuk cache, rate limit, session, dan queue bila infrastruktur mendukung.
 - Horizon bila queue Redis dipakai.
 - Library XLSX berbasis PhpSpreadsheet dan renderer PDF terpelihara.
@@ -57,6 +62,20 @@ flowchart LR
 ### Database Aplikasi
 
 Read-write untuk akun, role/permission, audit, setting, session/cache bila berbasis database, queue/failed job, metadata ekspor, dan state internal lain. Semua migration Laravel diarahkan ke koneksi ini.
+
+Target bulanan pelayanan disimpan pada tabel lokal `dashboard_monthly_targets`. Ralan adalah seluruh registrasi non-IGD yang tidak batal, termasuk kunjungan yang kemudian dilanjutkan ke Ranap; IGD adalah registrasi pada kode poli IGD terkonfigurasi. Ranap dihitung dari admisi kamar pertama per `no_rawat`, mensyaratkan setidaknya satu segmen non-`Pindah Kamar`, agar perpindahan kamar tidak menggandakan atau menggeser tanggal admisi.
+
+Indikator Mutu Nasional merupakan data input lokal pada `national_quality_indicators`, unik per kode dan bulan. Capaian dihitung `numerator / denominator × 100` dengan target arah minimum atau maksimum. Hanya permission `quality-indicator.manage` yang dapat mengubah data; pengguna `dashboard.view` dapat melihat hasilnya.
+
+Survei Kepuasan Masyarakat disimpan pada `community_satisfaction_surveys`, unik per tahun dan triwulan. Nilai skala 4 tidak disimpan dari input pengguna; model menghitung `achievement_100 / 25` sebagai atribut turunan.
+
+Survei Persepsi Kualitas Pelayanan disimpan terpisah pada `service_quality_perception_surveys`, unik per tahun dan triwulan. Nilai skala 4 juga dihitung server-side dari `achievement_100 / 25`.
+
+Survei Persepsi Anti Korupsi disimpan terpisah pada `anti_corruption_perception_surveys`, unik per tahun dan triwulan, dengan skala 4 sebagai atribut turunan `achievement_100 / 25`.
+
+Laporan Unit Pengelolaan Pengaduan disimpan pada `complaint_management_reports`, unik per tahun dan triwulan. Total jenis aduan, tujuan, media, dan tindak lanjut merupakan atribut turunan dari 19 kolom rincian dan tidak dipercaya dari request pengguna.
+
+Cache aplikasi dan hasil query SIMRS menggunakan store Redis dengan Predis. Redis DB 0 dipakai koneksi default/distributed lock dan DB 1 untuk nilai cache. Test wajib memakai store `array`. Tidak ada silent runtime failover di production karena fallback per-node dapat menghilangkan distributed lock dan memicu query stampede ke SIMRS.
 
 ### Database SIMRS
 

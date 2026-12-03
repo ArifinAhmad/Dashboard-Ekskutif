@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Services\BrandingService;
+use App\Services\FrontendContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -28,10 +29,14 @@ class AppServiceProvider extends ServiceProvider
 
         View::composer(['layouts.app', 'auth.login', 'dashboard'], function ($view): void {
             $branding = app(BrandingService::class);
-            $view->with([
+            $context = [
                 'applicationLogoUrl' => $branding->logoUrl(),
                 'hospitalProfile' => $branding->hospitalProfile(),
-            ]);
+            ];
+            if (request()->user()) {
+                $context['frontendShell'] = app(FrontendContext::class)->shell(request(), request()->user(), $context);
+            }
+            $view->with($context);
         });
     }
 }

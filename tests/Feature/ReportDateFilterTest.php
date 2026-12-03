@@ -15,7 +15,7 @@ class ReportDateFilterTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_report_defaults_to_the_current_day(): void
+    public function test_service_summary_report_defaults_to_the_last_thirty_days(): void
     {
         CarbonImmutable::setTestNow('2026-09-23 15:00:00');
         $user = User::factory()->create();
@@ -30,7 +30,7 @@ class ReportDateFilterTest extends TestCase
         $this->actingAs($user)
             ->get('/laporan/pelayanan/rawat-jalan')
             ->assertOk()
-            ->assertViewHas('from', fn (CarbonImmutable $date) => $date->toDateString() === '2026-09-23')
+            ->assertViewHas('from', fn (CarbonImmutable $date) => $date->toDateString() === '2026-08-25')
             ->assertViewHas('to', fn (CarbonImmutable $date) => $date->toDateString() === '2026-09-23');
 
         CarbonImmutable::setTestNow();

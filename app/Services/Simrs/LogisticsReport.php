@@ -18,11 +18,8 @@ class LogisticsReport
     ];
 
     private const TRANSACTIONS = [
-        'pengadaan' => ['header' => ['nonmedis' => 'ipsrspembelian', 'dapur' => 'dapurpembelian'], 'detail' => ['nonmedis' => 'ipsrsdetailbeli', 'dapur' => 'dapurdetailbeli'], 'key' => 'no_faktur', 'date' => 'tgl_beli', 'quantity' => 'jumlah', 'money' => 'total', 'unit' => 'item'],
-        'penerimaan' => ['header' => ['nonmedis' => 'ipsrspemesanan', 'dapur' => 'dapurpemesanan'], 'detail' => ['nonmedis' => 'ipsrsdetailpesan', 'dapur' => 'dapurdetailpesan'], 'key' => 'no_faktur', 'date' => 'tgl_pesan', 'quantity' => 'jumlah', 'money' => 'total', 'unit' => 'detail'],
         'hibah' => ['header' => ['nonmedis' => 'ipsrs_hibah', 'dapur' => 'dapur_hibah'], 'detail' => ['nonmedis' => 'ipsrs_detail_hibah', 'dapur' => 'dapur_detail_hibah'], 'key' => 'no_hibah', 'date' => 'tgl_hibah', 'quantity' => 'jumlah', 'money' => 'subtotalhibah', 'unit' => 'detail'],
         'stok-keluar' => ['header' => ['nonmedis' => 'ipsrspengeluaran', 'dapur' => 'dapurpengeluaran'], 'detail' => ['nonmedis' => 'ipsrsdetailpengeluaran', 'dapur' => 'dapurdetailpengeluaran'], 'key' => 'no_keluar', 'date' => 'tanggal', 'quantity' => 'jumlah', 'money' => 'total', 'unit' => 'item'],
-        'retur-supplier' => ['header' => ['nonmedis' => 'ipsrsreturbeli', 'dapur' => 'dapurreturbeli'], 'detail' => ['nonmedis' => 'ipsrs_detail_returbeli', 'dapur' => 'dapur_detail_returbeli'], 'key' => 'no_retur_beli', 'date' => 'tgl_retur', 'quantity' => 'jml_retur', 'money' => 'total', 'unit' => 'detail'],
     ];
 
     public function __construct(private ReadOnlySimrs $simrs) {}
@@ -82,7 +79,7 @@ class LogisticsReport
     {
         $config = self::DOMAINS[$domain];
         $monthCases = collect(range(1, 12))->map(fn ($month) => "COALESCE(SUM(CASE WHEN a.bulan = {$month} THEN a.total ELSE 0 END), 0) AS bulan_{$month}")->implode(', ');
-        $rows = $this->simrs->select("SELECT s.kode_suplier, s.nama_suplier, {$monthCases}, COALESCE(SUM(a.total), 0) AS total FROM {$config['supplier']} s LEFT JOIN (SELECT h.kode_suplier, MONTH(h.tgl_pesan) AS bulan, SUM(d.total) AS total FROM {$config['order']} h INNER JOIN {$config['order_detail']} d ON h.no_faktur = d.no_faktur INNER JOIN {$config['item']} b ON d.kode_brng = b.kode_brng WHERE h.tgl_pesan >= ? AND h.tgl_pesan < ? GROUP BY h.kode_suplier, MONTH(h.tgl_pesan)) a ON a.kode_suplier = s.kode_suplier GROUP BY s.kode_suplier, s.nama_suplier ORDER BY s.nama_suplier, s.kode_suplier", ["{$year}-01-01", ($year + 1).'-01-01']);
+        $rows = $this->simrs->select("SELECT s.kode_suplier, s.nama_suplier, {$monthCases}, COALESCE(SUM(a.total), 0) AS total FROM {$config['supplier']} s LEFT JOIN (SELECT h.kode_suplier, MONTH(h.tgl_pesan) AS bulan, SUM(d.total) AS total FROM {$config['order']} h INNER JOIN {$config['order_detail']} d ON h.no_faktur = d.no_faktur INNER JOIN {$config['item']} b ON d.kode_brng = b.kode_brng WHERE h.tgl_pesan >= ? AND h.tgl_pesan < ? GROUP BY h.kode_suplier, MONTH(h.tgl_pesan)) a ON a.kode_suplier = s.kode_suplier GROUP BY s.kode_suplier, s.nama_suplier HAVING total > 0 ORDER BY s.nama_suplier, s.kode_suplier", ["{$year}-01-01", ($year + 1).'-01-01']);
         $columns = ['kode_suplier' => 'Kode', 'nama_suplier' => 'Vendor'];
         $formats = ['total' => 'currency'];
         foreach (['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'] as $index => $label) {
