@@ -72,6 +72,17 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 - Sidebar Penunjang menampilkan subheading per modul agar label serupa tidak ambigu. Payload Penunjang hanya memuat baris dengan nilai numerik lebih dari nol, dan vendor bulanan tanpa transaksi disaring langsung oleh query.
 - Section pelayanan tanpa kategori/seri tidak lagi dihitung sebagai grafik atau halaman; section bernilai nol tetap dianggap data valid dan tetap divisualisasikan.
 - Popup form tidak lagi tertutup saat pengguna membuka atau memilih opsi dropdown; klik backdrop hanya diproses bila target klik benar-benar elemen dialog.
+- Filter dashboard dan seluruh keluarga laporan menyediakan preset 3, 6, dan 9 bulan yang langsung menerapkan periode tanpa tombol konfirmasi tambahan; rentang manual tetap tersedia.
+- Rawat Jalan menambahkan visualisasi Top 10 diagnosis utama ICD-10 dan Top 10 tindakan/prosedur ICD-9 berdasarkan kunjungan unik pada periode terpilih.
+- Radiologi menggunakan dashboard Vue penunjang interaktif yang sama dengan laboratorium, termasuk KPI, pemilihan section, grafik, pencarian, pagination, empty/loading state, dan ekspor permission-aware tanpa query tambahan.
+- Grafik pelayanan kategori diskrit selalu memakai bar atau donut, sedangkan tren tanggal/bulan memakai area; dashboard utama menampilkan empty-state eksplisit ketika periode tidak memiliki data.
+- Bundle frontend memisahkan Vue, Heroicons, dan ApexCharts menjadi chunk vendor stabil agar cache browser lebih efektif.
+- Laravel dan Symfony diperbarui ke patch keamanan terbaru setelah advisory Desember 2026.
+- Rawat Jalan menampilkan data garis besar sebagai kartu ringkas; grafik dan seluruh rincian baru dirender di modal setelah pengguna memilih Lihat Detail.
+- Analitik Top 10 Rawat Jalan digabung menjadi satu daftar bertab: Penyakit Utama, Prosedur ICD-9, dan Tindakan Billing dokter/petugas/kolaborasi.
+- Rawat Jalan, Rawat Inap, dan IGD memakai satu panel analitik bertab; hanya tab aktif yang menampilkan grafik dan daftar ranking sehingga halaman lebih ringkas.
+- Radiologi dan laporan penunjang lain memakai pola tab yang sama: tab section di atas, grafik di kiri, serta daftar data/ranking di kanan.
+- Tab visualisasi Rawat Jalan, Rawat Inap, dan IGD memakai layout wrap biasa tanpa scroll horizontal; seluruh grafik pelayanan distandarkan menjadi area-line chart.
 
 ### Deprecated
 

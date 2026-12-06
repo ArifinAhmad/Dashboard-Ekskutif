@@ -102,7 +102,7 @@ class DashboardController extends Controller
         $period = $request->validated('period', 'monthly');
         $year = (int) $request->validated('year', $to->year);
         $month = (int) $request->validated('month', $to->month);
-        $statistics = $dashboard->statistics($to, $period, $year, $month);
+        $statistics = $dashboard->statistics($to, $period, $year, $month, $period === 'range' ? $from : null, $period === 'range' ? $to : null);
         $targets = app(DashboardSettingsService::class)->targetsFor(CarbonImmutable::create($year, $month, 1));
 
         return response()->json([

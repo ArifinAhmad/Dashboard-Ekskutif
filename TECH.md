@@ -40,6 +40,8 @@ flowchart LR
 - Komponen Vue dimuat dinamis hanya ketika mount point tersedia. Shell, dashboard, dan UPP adalah aplikasi Vue independen sehingga kegagalan atau lifecycle satu island tidak mengganti DOM Blade milik island lain.
 - Tiga laporan pelayanan utama memakai `ServiceReportDashboard.vue`. `ReportController` memetakan hasil query/cache mentah ke DTO view-only; query, cache, Excel, dan PDF tetap memakai kontrak laporan asli. Renderer SVG native pelayanan lama dihapus, sedangkan renderer generic tetap dipakai laporan chart nonpelayanan.
 - Laporan Penunjang aktif memakai `SupportReportDashboard.vue`: Laravel mengirim summary, section, column/format metadata, category key, chart keys, serta rows. Vue membatasi grafik ke kategori teratas namun tabel tetap menampilkan seluruh data.
+- Laboratorium dan Radiologi Pelayanan berbagi `SupportReportDashboard.vue`; keduanya memakai hasil `ReportManager` yang sudah direkonsiliasi dan tidak melakukan request/query kedua saat mount. Dynamic import hanya terjadi pada halaman yang memiliki mount point penunjang.
+- Vite memisahkan chunk `vue`, `icons`, dan `charts`; ApexCharts tetap dimuat hanya pada Vue island yang membutuhkan grafik.
 - Redis untuk cache, rate limit, session, dan queue bila infrastruktur mendukung.
 - Horizon bila queue Redis dipakai.
 - Library XLSX berbasis PhpSpreadsheet dan renderer PDF terpelihara.
@@ -92,6 +94,12 @@ Defense in depth target:
 ## Strategi Laporan
 
 - `ServiceVolumeReport`: laboratorium/radiologi dengan scope seluruh pasien/rawat jalan/rawat inap.
+- Rawat Jalan memperkaya hasil dengan Top 10 diagnosis utama `diagnosa_pasien.prioritas = 1` dan Top 10 prosedur ICD-9 dari `prosedur_pasien`; keduanya menghitung `no_rawat` unik, status Ralan, dan periode registrasi yang sama dengan laporan.
+- Top 10 Tindakan Billing Rawat Jalan menggabungkan frekuensi baris `rawat_jl_dr`, `rawat_jl_pr`, dan `rawat_jl_drpr` berdasarkan `kd_jenis_prw`, lalu mengelompokkan kembali hasil UNION ALL agar tindakan dokter, petugas, dan kolaborasi tampil dalam satu ranking tanpa menyamakan frekuensi baris billing dengan kunjungan unik.
+- `ServiceReportDashboard.vue` mengecualikan tiga section Top 10 dari pagination kartu umum, menampilkannya dalam satu panel daftar bertab, dan menunda render ApexCharts detail hingga modal Lihat Detail dibuka.
+- `ServiceReportDashboard.vue` memakai `selectedSection` dan satu panel aktif untuk Rawat Jalan, Rawat Inap, serta IGD; tab period group hanya memfilter daftar tab, bukan merender semua chart sekaligus.
+- Payload `serviceReportPayload` menandai seluruh section pelayanan sebagai `area`; komponen memakai smooth stroke, gradient fill, marker, shared tooltip, kategori X, dan skala Y mulai nol. Tab section menggunakan `flex-wrap` agar seluruh pilihan terlihat tanpa horizontal scrolling.
+- `SupportReportDashboard.vue` menampilkan satu section aktif dengan layout grafik-daftar dua kolom. Radiologi menggunakan komponen ini sehingga seluruh kelompok pemeriksaan/dokter/cara bayar tetap tersedia melalui tab tanpa tabel panjang terpisah.
 - `InventoryTransactionReport`: transaksi farmasi/nonmedis/dapur.
 - `VendorMonthlyReport`: penerimaan vendor lintas domain inventori.
 - `SupplierDebtReport`: hutang farmasi/nonmedis/dapur/inventaris.

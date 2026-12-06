@@ -1,85 +1,100 @@
 <script setup>
 import VueApexCharts from 'vue3-apexcharts';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ArrowDownTrayIcon, ArrowPathIcon, CalendarDaysIcon, ChartBarIcon, ChevronLeftIcon, ChevronRightIcon, ExclamationTriangleIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { computed, ref, watch } from 'vue';
+import { ArrowDownTrayIcon, ArrowPathIcon, CalendarDaysIcon, ChartBarIcon, ExclamationTriangleIcon, EyeIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import { ArrowDownRightIcon, ArrowUpRightIcon } from '@heroicons/vue/24/solid';
 
 const props = defineProps({ module: String, report: String, title: String, connected: Boolean, from: String, to: String, summary: Object, sections: Array, routes: Object });
 const period = ref('all');
-const currentPage = ref(1);
-const pageSize = ref(window.matchMedia('(max-width: 768px)').matches ? 3 : 6);
+const selectedSection = ref(0);
 const detail = ref(null);
 const fromDate = ref(props.from);
 const toDate = ref(props.to);
 const loading = ref(false);
+const topTab = ref('disease');
 const moduleTone = computed(() => props.report === 'rawat-inap' ? { main: '#6366f1', soft: 'from-indigo-600 to-violet-500', label: 'Rawat Inap' } : props.report === 'igd' ? { main: '#f43f5e', soft: 'from-rose-600 to-orange-500', label: 'Gawat Darurat' } : { main: '#0d9488', soft: 'from-teal-600 to-emerald-500', label: 'Rawat Jalan' });
+const topSections = computed(() => props.report === 'rawat-jalan' ? {
+    disease: (props.sections || []).find((section) => section.title.includes('Penyakit Terbanyak')),
+    procedure: (props.sections || []).find((section) => section.title.includes('Prosedur ICD-9')),
+    billing: (props.sections || []).find((section) => section.title.includes('Tindakan Billing')),
+} : {});
+const topSectionIds = computed(() => new Set(Object.values(topSections.value).filter(Boolean).map((section) => section.id)));
+const activeTopSection = computed(() => topSections.value[topTab.value] || null);
+const activeTopRows = computed(() => activeTopSection.value?.rows || []);
+const topMaximum = computed(() => Math.max(1, ...activeTopRows.value.map((row) => Number(row.values?.[0]?.value || 0))));
 const chartableSections = computed(() => (props.sections || []).filter((section) => {
     const categories = Array.isArray(section.categories) ? section.categories : [];
     const series = Array.isArray(section.series) ? section.series : [];
-    return categories.length > 0 && series.some((item) => Array.isArray(item.data) && item.data.length > 0);
+    return !topSectionIds.value.has(section.id) && categories.length > 0 && series.some((item) => Array.isArray(item.data) && item.data.length > 0);
 }));
 const filteredSections = computed(() => chartableSections.value.filter((section) => period.value === 'all' || section.periodGroup === period.value));
-const totalPages = computed(() => Math.max(1, Math.ceil(filteredSections.value.length / pageSize.value)));
-const visibleSections = computed(() => filteredSections.value.slice((currentPage.value - 1) * pageSize.value, currentPage.value * pageSize.value));
+const activeSection = computed(() => filteredSections.value[selectedSection.value] || null);
+const activeRows = computed(() => activeSection.value?.rows || []);
+const activeMaximum = computed(() => Math.max(1, ...activeRows.value.map((row) => Math.max(...(row.values || []).map((value) => Number(value.value || 0))))));
 const summaryCards = computed(() => Object.entries(props.summary || {}).slice(0, 6));
 const formatValue = (value, format = 'number') => format === 'currency' ? `Rp ${Number(value).toLocaleString('id-ID')}` : Number(value).toLocaleString('id-ID');
-const normalizedCategories = (section) => Array.isArray(section.categories) ? section.categories.map((value) => String(value || '-')) : [];
+const normalizedCategories = (section) => Array.isArray(section.categories) ? section.categories.map((value) => String(value ?? '-')) : [];
 const normalizedSeries = (section) => Array.isArray(section.series) ? section.series.map((series) => ({
     name: String(series.name || 'Jumlah'),
     data: Array.isArray(series.data) ? series.data.map((value) => Number.isFinite(Number(value)) ? Number(value) : 0) : [],
 })) : [];
 const hasChartData = (section) => normalizedCategories(section).length > 0 && normalizedSeries(section).some((series) => series.data.length > 0);
-const safeChartType = (section) => section.chartType === 'donut' && normalizedSeries(section).length !== 1 ? 'bar' : section.chartType;
-const chartHeight = (section) => safeChartType(section) === 'bar'
-    ? Math.min(1200, Math.max(320, normalizedCategories(section).length * 46))
-    : 340;
+const safeChartType = () => 'area';
+const chartHeight = () => 380;
 const chartOptions = (section) => ({
     chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', foreColor: '#64748b' },
     colors: [section.color, '#6366f1', '#f59e0b', '#f43f5e'],
     stroke: { curve: 'smooth', width: 3 },
-    fill: section.chartType === 'area' ? { type: 'gradient', gradient: { opacityFrom: .34, opacityTo: .04, stops: [0, 90, 100] } } : undefined,
-    markers: { size: section.chartType === 'area' || section.chartType === 'line' ? 4 : 0 },
+    fill: { type: 'gradient', gradient: { opacityFrom: .38, opacityTo: .06, stops: [0, 88, 100] } },
+    markers: { size: 4, hover: { size: 6 } },
     dataLabels: { enabled: false },
-    plotOptions: { bar: { horizontal: section.chartType === 'bar', borderRadius: 5, barHeight: '65%' }, pie: { donut: { size: '62%' } } },
+    plotOptions: { bar: { horizontal: false, borderRadius: 5 }, pie: { donut: { size: '62%' } } },
     labels: normalizedCategories(section),
-    xaxis: safeChartType(section) === 'donut' ? undefined : { categories: normalizedCategories(section), labels: { rotate: -35, hideOverlappingLabels: true, trim: true, style: { colors: '#94a3b8', fontSize: '10px' } } },
-    yaxis: safeChartType(section) === 'donut' ? undefined : { min: 0, labels: { formatter: (value) => formatValue(Math.round(value), section.format) } },
+    xaxis: { categories: normalizedCategories(section), tickPlacement: 'on', labels: { rotate: -35, hideOverlappingLabels: true, trim: true, style: { colors: '#94a3b8', fontSize: '10px' } } },
+    yaxis: { min: 0, forceNiceScale: true, labels: { formatter: (value) => formatValue(Math.round(value), section.format) } },
     grid: { borderColor: '#e2e8f0', strokeDashArray: 4 },
     legend: { position: 'top', horizontalAlign: 'right', fontSize: '10px' },
-    tooltip: { shared: safeChartType(section) !== 'donut', intersect: safeChartType(section) === 'donut', y: { formatter: (value) => formatValue(value, section.format) } },
+    tooltip: { shared: true, intersect: false, y: { formatter: (value) => formatValue(value, section.format) } },
 });
-const chartSeries = (section) => safeChartType(section) === 'donut' ? normalizedSeries(section)[0]?.data || [] : normalizedSeries(section);
+const chartSeries = (section) => normalizedSeries(section);
 const applyDates = (refresh = false) => {
     loading.value = true;
     const params = new URLSearchParams({ from: fromDate.value, to: toDate.value });
     if (refresh) params.set('refresh', '1');
     window.location.assign(`${props.routes.show}?${params}`);
 };
-const setPeriod = (value) => { period.value = value; currentPage.value = 1; };
-const resize = () => { const next = window.matchMedia('(max-width: 768px)').matches ? 3 : 6; if (next !== pageSize.value) { pageSize.value = next; currentPage.value = 1; } };
-onMounted(() => window.addEventListener('resize', resize));
-onBeforeUnmount(() => window.removeEventListener('resize', resize));
+const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const applyMonthPreset = (months) => {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth() - months + 1, 1);
+    fromDate.value = localDate(start);
+    toDate.value = localDate(end);
+    applyDates(false);
+};
+const setPeriod = (value) => { period.value = value; selectedSection.value = 0; };
+watch(filteredSections, () => { if (selectedSection.value >= filteredSections.value.length) selectedSection.value = 0; });
 </script>
 
 <template>
     <div class="space-y-6">
         <section class="relative overflow-hidden rounded-3xl bg-gradient-to-r p-7 text-white shadow-xl" :class="moduleTone.soft"><div class="relative z-10 max-w-3xl"><span class="rounded-full bg-white/15 px-3 py-1 text-[10px] font-black uppercase tracking-[.16em]">Pelayanan Rumah Sakit</span><h1 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Dashboard {{ moduleTone.label }}</h1><p class="mt-2 text-sm text-white/80">Visualisasi lengkap periode {{ from }} sampai {{ to }}.</p><span class="mt-5 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-2 text-xs"><i class="h-2 w-2 rounded-full" :class="connected ? 'bg-lime-300' : 'bg-rose-200'"></i>{{ connected ? 'SIMRS terhubung' : 'SIMRS tidak terhubung' }}</span></div><div class="absolute -bottom-24 -right-12 h-64 w-64 rounded-full border border-white/15"></div></section>
 
-        <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-col gap-4 lg:flex-row lg:items-end"><div class="min-w-48"><p class="text-[10px] font-black uppercase tracking-wider" :style="{ color: moduleTone.main }">Filter Periode</p><strong class="text-sm text-slate-800">Rentang data pelayanan</strong></div><label class="grid flex-1 gap-1 text-[10px] font-bold text-slate-500">Dari<input v-model="fromDate" type="date" class="h-11 rounded-xl border border-slate-200 px-3 text-xs"></label><label class="grid flex-1 gap-1 text-[10px] font-bold text-slate-500">Sampai<input v-model="toDate" type="date" class="h-11 rounded-xl border border-slate-200 px-3 text-xs"></label><button class="inline-flex h-11 items-center justify-center gap-2 rounded-xl px-5 text-xs font-bold text-white" :style="{ background: moduleTone.main }" @click="applyDates(false)"><CalendarDaysIcon class="h-4 w-4" />Tampilkan</button><button class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white" @click="applyDates(true)"><ArrowPathIcon class="h-4 w-4" />Perbarui</button><a v-if="routes.excel" :href="`${routes.excel}?from=${fromDate}&to=${toDate}`" class="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-xs font-bold text-slate-600"><ArrowDownTrayIcon class="h-4 w-4" />Excel</a></div></section>
+        <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="mb-3 flex flex-wrap gap-2"><button v-for="months in [3,6,9]" :key="months" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyMonthPreset(months)">{{ months }} Bulan</button></div><div class="flex flex-col gap-4 lg:flex-row lg:items-end"><div class="min-w-48"><p class="text-[10px] font-black uppercase tracking-wider" :style="{ color: moduleTone.main }">Filter Periode</p><strong class="text-sm text-slate-800">Rentang data pelayanan</strong></div><label class="grid flex-1 gap-1 text-[10px] font-bold text-slate-500">Dari<input v-model="fromDate" type="date" class="h-11 rounded-xl border border-slate-200 px-3 text-xs"></label><label class="grid flex-1 gap-1 text-[10px] font-bold text-slate-500">Sampai<input v-model="toDate" type="date" class="h-11 rounded-xl border border-slate-200 px-3 text-xs"></label><button class="inline-flex h-11 items-center justify-center gap-2 rounded-xl px-5 text-xs font-bold text-white" :style="{ background: moduleTone.main }" @click="applyDates(false)"><CalendarDaysIcon class="h-4 w-4" />Tampilkan</button><button class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white" @click="applyDates(true)"><ArrowPathIcon class="h-4 w-4" />Perbarui</button><a v-if="routes.excel" :href="`${routes.excel}?from=${fromDate}&to=${toDate}`" class="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-xs font-bold text-slate-600"><ArrowDownTrayIcon class="h-4 w-4" />Excel</a></div></section>
 
         <div v-if="!connected" class="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-700"><ExclamationTriangleIcon class="mr-2 inline h-5 w-5" />Koneksi SIMRS belum tersedia. Data grafik tidak dapat dimuat.</div>
         <template v-else>
             <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"><article v-for="([label, value], index) in summaryCards" :key="label" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div class="flex items-start justify-between"><span class="grid h-11 w-11 place-items-center rounded-xl text-white" :style="{ background: sections[index]?.color || moduleTone.main }"><ChartBarIcon class="h-5 w-5" /></span><small class="rounded-full bg-slate-100 px-2 py-1 text-[9px] font-bold text-slate-500">{{ from }} — {{ to }}</small></div><p class="mt-4 text-[10px] font-bold uppercase tracking-wide text-slate-400">{{ label }}</p><strong class="mt-1 block text-3xl text-slate-900">{{ Number(value).toLocaleString('id-ID') }}</strong></article></section>
 
-            <section class="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between"><div><p class="text-[10px] font-black uppercase tracking-wider" :style="{ color: moduleTone.main }">Visualisasi Data</p><strong class="text-sm text-slate-800">{{ filteredSections.length }} grafik tersedia</strong></div><div class="flex rounded-xl bg-slate-100 p-1"><button v-for="option in [['all','Semua'],['daily','Harian'],['monthly','Bulanan']]" :key="option[0]" class="rounded-lg px-4 py-2 text-xs font-bold" :class="period === option[0] ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'" @click="setPeriod(option[0])">{{ option[1] }}</button></div></section>
+            <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p class="text-[10px] font-black uppercase tracking-wider" :style="{ color: moduleTone.main }">Visualisasi Data</p><strong class="text-sm text-slate-800">Pilih tab untuk melihat rincian</strong></div><div class="flex flex-wrap rounded-xl bg-slate-100 p-1"><button v-for="option in [['all','Semua'],['daily','Harian'],['monthly','Bulanan']]" :key="option[0]" class="rounded-lg px-4 py-2 text-xs font-bold" :class="period === option[0] ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'" @click="setPeriod(option[0])">{{ option[1] }}</button></div></div><div class="mt-4 flex flex-wrap gap-2"><button v-for="(section, index) in filteredSections" :key="section.id" class="rounded-xl px-4 py-2 text-xs font-bold transition" :class="selectedSection === index ? 'text-white shadow' : 'border border-slate-200 bg-slate-50 text-slate-500'" :style="selectedSection === index ? { background: section.color } : {}" @click="selectedSection = index">{{ section.title }}</button></div></section>
 
-            <section v-if="loading" class="grid gap-4 lg:grid-cols-2"><div v-for="item in 6" :key="item" class="h-96 animate-pulse rounded-2xl bg-slate-100"></div></section>
-            <section v-else-if="visibleSections.length" class="grid gap-4 lg:grid-cols-2"><article v-for="section in visibleSections" :key="section.id" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"><button class="flex w-full items-start justify-between gap-3 border-b border-slate-100 p-5 text-left" @click="detail = section"><div><span class="text-[9px] font-black uppercase tracking-wider" :style="{ color: section.color }">{{ safeChartType(section) }}</span><h2 class="mt-1 text-lg font-bold text-slate-900">{{ section.title }}</h2><p class="mt-1 text-[10px] text-slate-400">{{ normalizedCategories(section).length }} kategori · klik untuk detail</p></div><span class="rounded-full px-2 py-1 text-[10px] font-bold" :class="section.delta === null ? 'bg-slate-100 text-slate-500' : section.delta >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'"><ArrowUpRightIcon v-if="section.delta !== null && section.delta >= 0" class="mr-1 inline h-3 w-3" /><ArrowDownRightIcon v-if="section.delta !== null && section.delta < 0" class="mr-1 inline h-3 w-3" />{{ section.delta === null ? '-' : `${Math.abs(section.delta)}%` }}</span></button><div v-if="hasChartData(section)" class="max-h-[1220px] overflow-auto"><VueApexCharts :type="safeChartType(section)" :height="chartHeight(section)" :options="chartOptions(section)" :series="chartSeries(section)" /></div><div v-else class="grid h-72 place-items-center bg-slate-50 px-6 text-center text-xs text-slate-400">Data section tersedia, tetapi belum memiliki seri numerik untuk divisualisasikan.</div></article></section>
+            <section v-if="loading" class="h-96 animate-pulse rounded-2xl bg-slate-100"></section>
+            <section v-else-if="activeSection" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header class="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><span class="text-[9px] font-black uppercase tracking-wider" :style="{ color: activeSection.color }">{{ safeChartType(activeSection) }}</span><h2 class="mt-1 text-xl font-bold text-slate-900">{{ activeSection.title }}</h2><p class="mt-1 text-xs text-slate-400">{{ activeRows.length }} kategori · total {{ formatValue(activeSection.value, activeSection.format) }}</p></div><button class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50" @click="detail = activeSection"><EyeIcon class="h-4 w-4" />Lihat Detail Lengkap</button></header><div class="grid lg:grid-cols-[1.15fr_.85fr]"><div class="min-w-0 border-b border-slate-100 p-4 lg:border-b-0 lg:border-r"><VueApexCharts v-if="hasChartData(activeSection)" :type="safeChartType(activeSection)" :height="Math.min(560, chartHeight(activeSection))" :options="chartOptions(activeSection)" :series="chartSeries(activeSection)" /><div v-else class="grid h-72 place-items-center text-sm text-slate-400">Belum ada seri numerik.</div></div><div class="max-h-[560px] divide-y divide-slate-100 overflow-auto"><article v-for="(row, index) in activeRows" :key="row.label" class="grid grid-cols-[30px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3"><span class="grid h-7 w-7 place-items-center rounded-lg text-[10px] font-black text-white" :style="{ background: activeSection.color }">{{ index + 1 }}</span><div class="min-w-0"><strong class="block truncate text-xs text-slate-700" :title="row.label">{{ row.label }}</strong><div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><i class="block h-full rounded-full" :style="{ width: `${Math.max(3, Math.max(...row.values.map(value => Number(value.value || 0))) / activeMaximum * 100)}%`, background: activeSection.color }"></i></div></div><b class="text-xs text-slate-900">{{ formatValue(row.values?.[0]?.value || 0, row.values?.[0]?.format) }}</b></article></div></div></section>
             <div v-else class="grid min-h-72 place-items-center rounded-2xl border border-dashed border-slate-300 bg-white text-sm text-slate-400">Tidak ada data pada periode ini.</div>
 
-            <nav v-if="totalPages > 1" class="flex items-center justify-center gap-2"><button class="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white disabled:opacity-30" :disabled="currentPage === 1" @click="currentPage--"><ChevronLeftIcon class="h-4 w-4" /></button><button v-for="page in totalPages" :key="page" class="h-10 min-w-10 rounded-xl px-3 text-xs font-bold" :class="page === currentPage ? 'text-white' : 'border border-slate-200 bg-white text-slate-500'" :style="page === currentPage ? { background: moduleTone.main } : {}" @click="currentPage = page">{{ page }}</button><button class="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white disabled:opacity-30" :disabled="currentPage === totalPages" @click="currentPage++"><ChevronRightIcon class="h-4 w-4" /></button></nav>
+            <section v-if="props.report === 'rawat-jalan' && activeTopSection" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header class="border-b border-slate-100 p-5"><p class="text-[10px] font-black uppercase tracking-wider text-teal-600">Analitik Top 10 Rawat Jalan</p><div class="mt-3 flex flex-wrap gap-2"><button v-for="tab in [['disease','Penyakit'],['procedure','Prosedur ICD-9'],['billing','Tindakan Billing']]" :key="tab[0]" class="rounded-xl px-4 py-2 text-xs font-bold" :class="topTab === tab[0] ? 'bg-teal-600 text-white shadow' : 'border border-slate-200 bg-slate-50 text-slate-500'" @click="topTab = tab[0]">{{ tab[1] }}</button></div></header><div class="divide-y divide-slate-100"><article v-for="(row, index) in activeTopRows" :key="row.label" class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3"><span class="grid h-7 w-7 place-items-center rounded-lg bg-teal-50 text-[10px] font-black text-teal-700">{{ index + 1 }}</span><div class="min-w-0"><strong class="block truncate text-xs text-slate-700" :title="row.label">{{ row.label }}</strong><div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><i class="block h-full rounded-full bg-gradient-to-r from-teal-500 to-emerald-400" :style="{ width: `${Math.max(3, Number(row.values?.[0]?.value || 0) / topMaximum * 100)}%` }"></i></div></div><b class="text-sm text-slate-900">{{ formatValue(row.values?.[0]?.value || 0, row.values?.[0]?.format) }}</b></article><div v-if="!activeTopRows.length" class="p-12 text-center text-sm text-slate-400">Belum ada data untuk kategori ini.</div></div></section>
+
         </template>
 
-        <div v-if="detail" class="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm" @click.self="detail = null"><section class="max-h-[90vh] w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl"><header class="flex items-start justify-between border-b border-slate-100 p-5"><div><p class="text-[9px] font-black uppercase tracking-wider" :style="{ color: detail.color }">Detail Visualisasi</p><h2 class="mt-1 text-xl font-bold text-slate-900">{{ detail.title }}</h2></div><button class="grid h-9 w-9 place-items-center rounded-lg bg-slate-100" @click="detail = null"><XMarkIcon class="h-5 w-5" /></button></header><div class="max-h-[72vh] overflow-auto p-5"><div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><article v-for="row in detail.rows" :key="row.label" class="rounded-xl border border-slate-200 bg-slate-50 p-4"><strong class="block truncate text-xs text-slate-800">{{ row.label }}</strong><div class="mt-3 flex flex-wrap gap-4"><span v-for="value in row.values" :key="value.label"><small class="block text-[9px] text-slate-400">{{ value.label }}</small><b class="text-base text-slate-900">{{ formatValue(value.value, value.format) }}</b></span></div></article></div></div></section></div>
+        <div v-if="detail" class="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm" @click.self="detail = null"><section class="max-h-[90vh] w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl"><header class="flex items-start justify-between border-b border-slate-100 p-5"><div><p class="text-[9px] font-black uppercase tracking-wider" :style="{ color: detail.color }">Detail Visualisasi</p><h2 class="mt-1 text-xl font-bold text-slate-900">{{ detail.title }}</h2></div><button class="grid h-9 w-9 place-items-center rounded-lg bg-slate-100" @click="detail = null"><XMarkIcon class="h-5 w-5" /></button></header><div class="max-h-[72vh] overflow-auto p-5"><div v-if="hasChartData(detail)" class="mb-5 overflow-auto rounded-xl border border-slate-100"><VueApexCharts :type="safeChartType(detail)" :height="chartHeight(detail)" :options="chartOptions(detail)" :series="chartSeries(detail)" /></div><div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><article v-for="row in detail.rows" :key="row.label" class="rounded-xl border border-slate-200 bg-slate-50 p-4"><strong class="block truncate text-xs text-slate-800">{{ row.label }}</strong><div class="mt-3 flex flex-wrap gap-4"><span v-for="value in row.values" :key="value.label"><small class="block text-[9px] text-slate-400">{{ value.label }}</small><b class="text-base text-slate-900">{{ formatValue(value.value, value.format) }}</b></span></div></article></div></div></section></div>
     </div>
 </template>

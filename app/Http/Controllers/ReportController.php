@@ -43,7 +43,7 @@ class ReportController extends Controller
         }
         $administrativeReport = in_array($module, ['kasir', 'keuangan'], true)
             && in_array($report, ['pembayaran-cara-bayar', 'pendapatan-cara-bayar', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
-        $supportReport = ($module === 'pelayanan' && $report === 'laboratorium')
+        $supportReport = ($module === 'pelayanan' && in_array($report, ['laboratorium', 'radiologi'], true))
             || in_array($module, ['farmasi', 'nonmedis', 'dapur'], true);
         $vueReport = $summaryCardReport || $administrativeReport || $supportReport;
         if ($connected && $implemented && ! $vueReport && ($reportConfig['presentation'] ?? 'table') !== 'chart') {
@@ -251,14 +251,12 @@ class ReportController extends Controller
             $previousRows = collect(data_get($previousSections->get($section['title']), 'rows', []));
             $previous = (float) $previousRows->sum(fn ($row) => (float) data_get($row, $primaryKey, 0));
             $delta = $previous > 0 ? round(($current - $previous) / $previous * 100, 1) : null;
-            $trend = str_contains($section['title'], 'Per Tanggal') || str_contains($section['title'], 'Per Bulan');
-            $composition = $series->count() === 1 && (str_contains($section['title'], 'Cara Bayar') || str_contains($section['title'], 'Status'));
 
             return [
                 'id' => 'section-'.$index,
                 'title' => $section['title'],
                 'periodGroup' => str_contains($section['title'], 'Per Bulan') ? 'monthly' : (str_contains($section['title'], 'Per Tanggal') ? 'daily' : 'general'),
-                'chartType' => $trend ? 'area' : ($composition ? 'donut' : ($series->count() > 1 ? 'bar' : 'line')),
+                'chartType' => 'area',
                 'format' => $formats->contains('currency') ? 'currency' : 'number',
                 'categories' => $categories,
                 'series' => $series,

@@ -50,6 +50,21 @@ class DashboardDataTest extends TestCase
             ->assertJsonValidationErrors(['period', 'year', 'month']);
     }
 
+    public function test_chart_endpoint_preserves_custom_range_boundaries(): void
+    {
+        $user = $this->userWithPermissions(['dashboard.view']);
+
+        $this->mock(DashboardService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('statistics')->once()->withArgs(fn ($asOf, $period, $year, $month, $from, $to) => $period === 'range'
+                && $from->toDateString() === '2026-03-01'
+                && $to->toDateString() === '2026-05-31')->andReturn(['series' => collect(), 'summary' => []]);
+        });
+
+        $this->actingAs($user)
+            ->getJson('/dashboard/data?period=range&from=2026-03-01&to=2026-05-31')
+            ->assertOk();
+    }
+
     private function userWithPermissions(array $permissionNames): User
     {
         $user = User::factory()->create();

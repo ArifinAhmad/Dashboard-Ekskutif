@@ -70,6 +70,8 @@ class ServiceChartOnlyReportsTest extends TestCase
                 ->assertSee('"periodGroup":"daily"', false)
                 ->assertSee('"periodGroup":"monthly"', false)
                 ->assertSee('"chartType":"area"', false)
+                ->assertDontSee('"chartType":"bar"', false)
+                ->assertDontSee('"chartType":"donut"', false)
                 ->assertSee('Penjamin 40', false)
                 ->assertSee('"name":"Baru"', false)
                 ->assertSee('"name":"Lama"', false)
@@ -83,6 +85,32 @@ class ServiceChartOnlyReportsTest extends TestCase
                 ->assertDontSee('Terlayani')
                 ->assertDontSee('Tampilkan 10 berikutnya');
         }
+    }
+
+    public function test_outpatient_payload_exposes_three_top_ten_tabs(): void
+    {
+        $user = $this->serviceUser();
+        $this->mock(ReadOnlySimrs::class, fn (MockInterface $mock) => $mock->shouldReceive('healthy')->once()->andReturnTrue());
+        $this->mock(ReportManager::class, function (MockInterface $mock): void {
+            $sections = collect([
+                '10 Penyakit Terbanyak Rawat Jalan',
+                '10 Prosedur ICD-9 Terbanyak Rawat Jalan',
+                '10 Tindakan Billing Terbanyak Rawat Jalan',
+            ])->map(fn ($title) => [
+                'title' => $title,
+                'columns' => ['label' => 'Kategori', 'total' => 'Jumlah'],
+                'formats' => ['total' => 'number'],
+                'rows' => collect([(object) ['label' => $title, 'total' => 10]]),
+            ])->all();
+            $mock->shouldReceive('has')->once()->andReturnFalse();
+            $mock->shouldReceive('get')->twice()->andReturn(['summary' => ['Total kunjungan' => 10], 'sections' => $sections]);
+        });
+
+        $this->actingAs($user)->get('/laporan/pelayanan/rawat-jalan?from=2026-11-01&to=2026-11-02')
+            ->assertOk()
+            ->assertSee('10 Penyakit Terbanyak Rawat Jalan', false)
+            ->assertSee('10 Prosedur ICD-9 Terbanyak Rawat Jalan', false)
+            ->assertSee('10 Tindakan Billing Terbanyak Rawat Jalan', false);
     }
 
     private function serviceUser(): User

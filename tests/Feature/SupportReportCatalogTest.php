@@ -27,7 +27,7 @@ class SupportReportCatalogTest extends TestCase
         $this->assertSame(['sisa-stok', 'hibah', 'stok-keluar', 'vendor-bulanan'], array_keys(config('reports.dapur.reports')));
     }
 
-    public function test_radiology_is_in_service_group_and_not_support_group(): void
+    public function test_radiology_is_in_service_navigation_and_uses_support_vue_dashboard(): void
     {
         $service = collect(config('navigation.pelayanan.modules.pelayanan.except'));
         $support = collect(config('navigation.penunjang.modules.pelayanan.only'));
@@ -55,6 +55,7 @@ class SupportReportCatalogTest extends TestCase
         $user = $this->userWithPermissions(['service.view', 'pharmacy.view', 'logistics.view']);
         $reports = [
             ['pelayanan', 'laboratorium'],
+            ['pelayanan', 'radiologi'],
             ...collect(config('reports.farmasi.reports'))->keys()->map(fn ($report) => ['farmasi', $report])->all(),
             ...collect(config('reports.nonmedis.reports'))->keys()->map(fn ($report) => ['nonmedis', $report])->all(),
             ...collect(config('reports.dapur.reports'))->keys()->map(fn ($report) => ['dapur', $report])->all(),

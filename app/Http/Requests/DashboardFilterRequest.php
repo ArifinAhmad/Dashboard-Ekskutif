@@ -16,7 +16,7 @@ class DashboardFilterRequest extends FormRequest
         return [
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
-            'period' => ['nullable', 'in:weekly,monthly,yearly'],
+            'period' => ['nullable', 'in:range,weekly,monthly,yearly'],
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
             'month' => ['nullable', 'integer', 'min:1', 'max:12'],
             'display_mode' => ['nullable', 'in:today,range,month,months_3,months_6,months_9'],

@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title', 'Dashboard')
 @section('content')
-<div data-dashboard-vue-root class="vue-dashboard"></div>
+<div data-dashboard-vue-root class="vue-dashboard"><div class="vue-mount-fallback"><strong>Memuat dashboard...</strong><span>Jika tampilan tidak muncul, muat ulang halaman atau periksa koneksi asset aplikasi.</span></div></div>
 <script type="application/json" data-dashboard-initial-state>@json($dashboardInitialState, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)</script>
 
 <section class="imn-dashboard-section">

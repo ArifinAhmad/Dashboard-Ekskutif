@@ -12,4 +12,15 @@ export default defineConfig({
         tailwindcss(),
         vue(),
     ],
+    build: {
+        rollupOptions: {
+            output: {
+                manualChunks(id) {
+                    if (id.includes('apexcharts') || id.includes('vue3-apexcharts')) return 'charts';
+                    if (id.includes('/node_modules/vue/') || id.includes('@vue/')) return 'vue';
+                    if (id.includes('@heroicons/vue')) return 'icons';
+                },
+            },
+        },
+    },
 });

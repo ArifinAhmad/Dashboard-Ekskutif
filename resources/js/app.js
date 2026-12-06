@@ -2,11 +2,16 @@ document.documentElement.dataset.theme = localStorage.getItem('ee-theme') || 'li
 document.documentElement.classList.toggle('sidebar-collapsed', localStorage.getItem('dashboard-sidebar') === 'collapsed');
 
 const shellRoot = document.querySelector('#vue-app-layout');
+const showVueMountError = (root, message) => {
+    if (!root) return;
+    root.innerHTML = `<div class="vue-mount-fallback error"><strong>Tampilan interaktif gagal dimuat.</strong><span>${message}</span><button type="button" data-vue-reload>Muat Ulang</button></div>`;
+    root.querySelector('[data-vue-reload]')?.addEventListener('click', () => window.location.reload());
+};
 if (shellRoot) {
     Promise.all([import('vue'), import('./components/layout/AppLayout.vue')]).then(([{ createApp }, { default: AppLayout }]) => {
         const shell = JSON.parse(document.querySelector('[data-frontend-shell]')?.textContent || '{}');
         createApp(AppLayout, { shell }).mount(shellRoot);
-    }).catch((error) => console.error('Vue application shell failed to mount.', error));
+    }).catch((error) => { console.error('Vue application shell failed to mount.', error); showVueMountError(shellRoot, 'Periksa koneksi jaringan atau asset deployment.'); });
 }
 
 const dashboardRoot = document.querySelector('[data-dashboard-vue-root]');
@@ -14,7 +19,7 @@ if (dashboardRoot) {
     Promise.all([import('vue'), import('./components/dashboard/DashboardApp.vue')]).then(([{ createApp }, { default: DashboardApp }]) => {
         const props = JSON.parse(document.querySelector('[data-dashboard-initial-state]')?.textContent || '{}');
         createApp(DashboardApp, props).mount(dashboardRoot);
-    }).catch((error) => console.error('Vue dashboard failed to mount.', error));
+    }).catch((error) => { console.error('Vue dashboard failed to mount.', error); showVueMountError(dashboardRoot, 'Data tidak hilang; komponen tampilan tidak dapat dijalankan.'); });
 }
 
 const serviceReportRoot = document.querySelector('[data-service-report-vue-root]');
@@ -22,7 +27,7 @@ if (serviceReportRoot) {
     Promise.all([import('vue'), import('./components/reports/ServiceReportDashboard.vue')]).then(([{ createApp }, { default: ServiceReportDashboard }]) => {
         const props = JSON.parse(document.querySelector('[data-service-report-initial-state]')?.textContent || '{}');
         createApp(ServiceReportDashboard, props).mount(serviceReportRoot);
-    }).catch((error) => console.error('Vue service report failed to mount.', error));
+    }).catch((error) => { console.error('Vue service report failed to mount.', error); showVueMountError(serviceReportRoot, 'Visualisasi pelayanan tidak dapat dijalankan.'); });
 }
 
 const administrativeReportRoot = document.querySelector('[data-administrative-report-vue-root]');
@@ -30,7 +35,7 @@ if (administrativeReportRoot) {
     Promise.all([import('vue'), import('./components/reports/AdministrativeReportDashboard.vue')]).then(([{ createApp }, { default: AdministrativeReportDashboard }]) => {
         const props = JSON.parse(document.querySelector('[data-administrative-report-initial-state]')?.textContent || '{}');
         createApp(AdministrativeReportDashboard, props).mount(administrativeReportRoot);
-    }).catch((error) => console.error('Vue administrative report failed to mount.', error));
+    }).catch((error) => { console.error('Vue administrative report failed to mount.', error); showVueMountError(administrativeReportRoot, 'Laporan administratif tidak dapat dijalankan.'); });
 }
 
 const supportReportRoot = document.querySelector('[data-support-report-vue-root]');
@@ -38,7 +43,7 @@ if (supportReportRoot) {
     Promise.all([import('vue'), import('./components/reports/SupportReportDashboard.vue')]).then(([{ createApp }, { default: SupportReportDashboard }]) => {
         const props = JSON.parse(document.querySelector('[data-support-report-initial-state]')?.textContent || '{}');
         createApp(SupportReportDashboard, props).mount(supportReportRoot);
-    }).catch((error) => console.error('Vue support report failed to mount.', error));
+    }).catch((error) => { console.error('Vue support report failed to mount.', error); showVueMountError(supportReportRoot, 'Analitik penunjang tidak dapat dijalankan.'); });
 }
 
 const uppRoot = document.querySelector('[data-upp-vue-root]');
@@ -144,6 +149,18 @@ document.querySelectorAll('[data-tabs]').forEach((tabs) => {
     buttons.forEach((button) => button.addEventListener('click', () => {
         buttons.forEach((item) => item.classList.toggle('active', item === button));
         panels.forEach((panel) => panel.classList.toggle('active', panel.dataset.tabPanel === button.dataset.tabTarget));
+    }));
+});
+
+document.querySelectorAll('[data-report-period-form]').forEach((form) => {
+    form.querySelectorAll('[data-period-months]').forEach((button) => button.addEventListener('click', () => {
+        const months = Number(button.dataset.periodMonths);
+        const end = new Date();
+        const start = new Date(end.getFullYear(), end.getMonth() - months + 1, 1);
+        const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        form.querySelector('[name="from"]').value = localDate(start);
+        form.querySelector('[name="to"]').value = localDate(end);
+        form.requestSubmit();
     }));
 });
 
@@ -555,7 +572,7 @@ document.querySelectorAll('[data-report-chart]').forEach(async (panel) => {
     if (!canvas) return;
     try {
         const payload = JSON.parse(panel.querySelector('[data-chart-json]')?.textContent || '{}');
-        const categories = Array.isArray(payload.categories) ? payload.categories.map((value) => String(value || '-')) : [];
+        const categories = Array.isArray(payload.categories) ? payload.categories.map((value) => String(value ?? '-')) : [];
         const normalizedSeries = Array.isArray(payload.series) ? payload.series.map((series) => ({
             name: String(series.name || 'Jumlah'),
             data: Array.isArray(series.data) ? series.data.map((value) => Number.isFinite(Number(value)) ? Number(value) : 0) : [],

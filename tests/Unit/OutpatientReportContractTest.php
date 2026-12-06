@@ -14,7 +14,7 @@ class OutpatientReportContractTest extends TestCase
     public function test_outpatient_report_contains_all_legacy_sections(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(11)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(14)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, "r.stts = 'Batal'")) {
                     return collect([(object) ['label' => 'Terlayani', 'total' => 8]]);
                 }
@@ -46,6 +46,9 @@ class OutpatientReportContractTest extends TestCase
             'Pelayanan Pasien Laki & Perempuan Per Poli',
             'Pelayanan Per Cara Bayar Per Poli',
             'Status Pelayanan Pasien',
+            '10 Penyakit Terbanyak Rawat Jalan',
+            '10 Prosedur ICD-9 Terbanyak Rawat Jalan',
+            '10 Tindakan Billing Terbanyak Rawat Jalan',
         ], $titles->all());
         $this->assertSame(3, $result['summary']['Pasien baru']);
         $this->assertSame(5, $result['summary']['Pasien lama']);

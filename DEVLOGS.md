@@ -56,6 +56,46 @@ Repository diperiksa sebagai proyek skeleton Laravel 12 dengan PHP 8.2. PRD mene
 
 Setiap entri sebaiknya berisi tanggal, konteks, keputusan, alternatif yang ditolak, konsekuensi, bukti uji, dan tindak lanjut. Jangan mencatat secret, data pasien, atau detail insiden yang harus tetap privat.
 
+## 2026-12-05 - Preset Periode dan Analitik Pelayanan
+
+### Implementasi
+
+- Preset 3/6/9 bulan pada dashboard dan seluruh dashboard laporan langsung menavigasi ke periode kalender terkait; konversi tanggal memakai waktu lokal browser agar tidak bergeser pada zona waktu Asia/Jakarta.
+- Rawat Jalan memperoleh dua section analitik Top 10: diagnosis utama ICD-10 dan prosedur ICD-9, dengan query read-only terikat dan periode registrasi half-open.
+- Radiologi dipindahkan dari fallback Blade ke Vue `SupportReportDashboard` yang sudah dipakai laboratorium, tanpa menambah query atau endpoint data baru.
+- Grafik kategori pelayanan dipaksa ke bar/donut; hanya data tren tanggal/bulan memakai area. Dashboard menampilkan empty-state bila seluruh seri bernilai nol.
+- Chunk Vue, ikon, dan ApexCharts dipisahkan melalui `manualChunks` untuk caching browser yang stabil.
+
+### Verifikasi
+
+- Build Vite berhasil; Vue island dashboard/laporan tetap lazy melalui mount point.
+- Seluruh 137 test dan 1.008 assertion lulus.
+- Composer dan NPM audit tidak menemukan vulnerability setelah Laravel diperbarui ke 12.75.0 dan Symfony ke patch aman terbaru.
+
+### Catatan Definisi Volume
+
+- Statistik dashboard pelayanan mengecualikan registrasi berstatus `Batal` untuk menggambarkan volume operasional non-batal.
+- Laporan Rawat Jalan mempertahankan total legacy yang mencakup seluruh registrasi dan menyediakan section status terpisah termasuk `Batal`. Perbedaan ini disengaja untuk menjaga rekonsiliasi legacy; label/owner KPI perlu disepakati sebelum menyatukan rule bisnis.
+
+## 2026-12-05 - Ringkasan dan Drill-down Rawat Jalan
+
+### Keputusan
+
+- Halaman awal Rawat Jalan menampilkan kartu garis besar agar informasi eksekutif cepat dibaca. Grafik ApexCharts dipindahkan ke modal detail dan baru dirender saat pengguna memilih Lihat Detail.
+- Tiga Top 10 disajikan sebagai satu daftar bertab, bukan tiga kartu grafik: diagnosis utama ICD-10, prosedur ICD-9, dan tindakan billing.
+- Tindakan billing memakai frekuensi baris dari tiga tabel billing rawat jalan. Metrik ini berbeda dari prosedur ICD-9 dan berbeda dari jumlah kunjungan unik; label UI dipisahkan agar tidak disalahartikan.
+
+### Bukti
+
+- Kontrak Rawat Jalan memiliki 14 query/section tambahan yang teruji, termasuk tiga Top 10.
+- Build Vue berhasil; `ServiceReportDashboard` bertambah menjadi sekitar 15 KB dan chunk ApexCharts tetap terpisah/lazy.
+
+### Penyederhanaan UI Bertab
+
+- Kumpulan kartu/pagination grafik pada Rawat Jalan, Rawat Inap, dan IGD diganti menjadi tab section dengan satu panel grafik-daftar aktif.
+- Radiologi memakai tab section dari `SupportReportDashboard`; chart dan ranking tampil berdampingan, sementara tab mengganti dataset tanpa reload atau query ulang.
+- Perubahan mengurangi jumlah instance ApexCharts aktif pada satu layar dan mempertahankan payload/cache laporan yang sama.
+
 ## 2026-09-23 - Vertical Slice Aplikasi
 
 ### Implementasi
