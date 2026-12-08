@@ -10,6 +10,7 @@ use App\Http\Controllers\BrandingAssetController;
 use App\Http\Controllers\CommunitySatisfactionSurveyController;
 use App\Http\Controllers\ComplaintManagementReportController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\IncrementalCacheController;
 use App\Http\Controllers\InnovationDataController;
 use App\Http\Controllers\QualityIndicatorController;
 use App\Http\Controllers\ReportController;
@@ -29,6 +30,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
     Route::get('/dashboard', DashboardController::class)->middleware('permission:dashboard.view')->name('dashboard');
     Route::get('/dashboard/data', [DashboardController::class, 'data'])->middleware('permission:dashboard.view')->name('dashboard.data');
+    Route::get('/cache-inkremental/status', [IncrementalCacheController::class, 'status'])->middleware('permission:dashboard.view')->name('incremental-cache.status');
+    Route::get('/cache-inkremental/{dataset}', [IncrementalCacheController::class, 'show'])->middleware('permission:dashboard.view')->name('incremental-cache.show');
     Route::get('/penunjang', SupportDashboardController::class)->name('support.dashboard');
     Route::get('/laporan/{module}/{report}', [ReportController::class, 'show'])->name('reports.show');
     Route::get('/laporan/{module}/{report}/data', [ReportController::class, 'data'])->name('reports.data');
@@ -79,5 +82,7 @@ Route::middleware('auth')->group(function () {
         Route::put('/pengaturan-dashboard', [DashboardSettingsController::class, 'update'])->name('dashboard-settings.update');
         Route::put('/target-dashboard', [DashboardSettingsController::class, 'updateTarget'])->name('dashboard-targets.update');
         Route::get('/log-aktivitas', ActivityLogController::class)->name('activity-logs.index');
+        Route::post('/cache-inkremental/sync', [IncrementalCacheController::class, 'sync'])->name('incremental-cache.sync');
+        Route::post('/cache-inkremental/refresh', [IncrementalCacheController::class, 'forceRefresh'])->name('incremental-cache.refresh');
     });
 });

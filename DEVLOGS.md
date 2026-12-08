@@ -260,3 +260,63 @@ Menambahkan menu baru **Input Data Inovasi** tepat setelah **Input Mutu** berisi
 - `npm run build` (`vite build`) lulus.
 - `php vendor/bin/pint --test` pada seluruh 14 file PHP baru/diubah lulus (`passed`).
 - `php artisan test --compact tests/Feature/InnovationDataTest.php tests/Feature/NationalQualityIndicatorTest.php tests/Feature/VueFrontendContractTest.php tests/Feature/AccessManagementTest.php` lulus: **29 passed (166 assertions)**.
+
+## 2026-12-08 - Arsitektur Incremental Caching (Delta Sync) Berbasis Redis
+
+### Konteks
+
+Untuk meminimalkan beban query ke database operasional SIMRS Khanza (`simrs` read-only) dan menyajikan data dashboard/laporan dengan latensi sub-milidetik, sistem ditingkatkan ke pola **Cache-Aside + Incremental Delta Sync** terjadwal setiap 10 menit.
+
+### Keputusan
+
+- **Isolasi Koneksi & Prefix Redis**: menambahkan koneksi `incremental` pada `config/database.php` (`REDIS_INCREMENTAL_DB=4`, prefix `eeksekutif_inc_`) terpisah dari DB cache umum (`1`), session (`2`), dan queue (`3`).
+- **Katalog Dataset Read-Only (`config/incremental_cache.php`)**: memetakan 7 dataset utama SIMRS Khanza (`reg_periksa`, `kamar_inap`, `pendapatan_harian`, `pemberian_obat`, `mobile_jkn`, `satu_sehat`, `lab_radiologi`), masing-masing dengan Primary Key unik, kolom watermark, `initial_sql`, dan `delta_sql` (`WHERE watermark > ?` / tanggal mutakhir).
+- **Engine `IncrementalCacheService`**:
+  - `getAllData()`: membaca langsung dari Redis Hash (`HGETALL`), memicu `initial_load` aman bila cache kosong/ter-flush, dengan fallback cache otomatis bila Redis tidak tersedia.
+  - `syncDeltaData()`: dilindungi `Cache::lock()`, men-query hanya delta berdasarkan `last_watermark`, menggabungkan baris ke Hash via `Redis::pipeline()` dalam chunk 500 baris, menjaga seluruh baris lama tetap utuh, memperbarui metadata watermark, dan menaikkan revisi dataset hanya bila `synced_rows > 0`.
+  - `forceRefresh()`: menghapus Hash & watermark dataset lalu memuat ulang data awal.
+- **Integrasi Menyeluruh**: `DashboardService` dan `ReportManager` menyematkan revisi delta per modul pada cache key untuk periode aktif (`rev-N`), sementara periode historis yang sudah tutup (`to < today - recent_days`) memakai tag `rev-hist` yang immutable. Command `cache:sync-incremental` dijadwalkan setiap 10 menit di `routes/console.php` dan hanya menyegarkan dashboard/laporan terdampak ketika baris delta > 0.
+
+### Bukti Verifikasi
+
+- `php vendor/bin/pint --test` pada seluruh 11 file PHP terkait lulus (`passed`).
+- `php artisan test --compact tests/Feature/IncrementalCacheTest.php tests/Unit/ReportCacheTest.php tests/Unit/SimrsCacheTest.php tests/Unit/DashboardStatisticsTest.php tests/Unit/DashboardDemographicsTest.php tests/Feature/RedisCacheCommandTest.php` lulus: **16 passed (152 assertions)**.
+
+## 2026-12-09 - Remediasi Bottleneck Loading Dashboard, Pelayanan, Penunjang, & Redis Fallback
+
+### Akar Masalah yang Ditemukan
+
+1. **Redis tidak aktif (`127.0.0.1:6379` tertutup) + `REDIS_CLIENT=phpredis` tanpa ekstensi `redis`**: cooldown kegagalan sebelumnya hanya berupa variabel `static` per proses PHP sehingga setiap HTTP request kembali mencoba konek ke Redis dan menunggu timeout sebelum fallback ke cache `file`.
+2. **Dashboard Utama menjalankan 14–15 query tidak terpakai**: `DashboardController::__invoke()` memanggil `DashboardService::get()` penuh padahal `DashboardApp.vue` hanya memakai `dailyRevenue`; selain itu `DashboardService::statistics()` memindai 2 tahun penuh `reg_periksa` & `kamar_inap` dengan correlated `EXISTS` subquery.
+3. **Pelayanan (Rawat Jalan, Ranap, IGD) menjalankan laporan 2 kali**: `ReportController::show()` memanggil `ReportManager::get()` kedua kali untuk `$previousResult` (44 query pada Rawat Jalan) padahal `ServiceReportDashboard.vue` tidak merender delta tersebut.
+4. **Dashboard Penunjang menjalankan 12 laporan berurutan tanpa cache wrapper** dan TTL cache hari berjalan terlalu singkat (120 detik).
+
+### Perbaikan
+
+- `config/database.php`, `config/simrs.php`, `SimrsCache.php`, `IncrementalCacheService.php`: auto-fallback ke `predis` bila `ext-redis` tidak tersedia, timeout koneksi Redis cepat (`0.8s`/`1.5s`), cooldown kegagalan Redis disimpan persisten lintas-request di fallback store selama 60 detik, dan TTL default cache dinaikkan ke 600 detik.
+- `DashboardController.php` & `DashboardService.php`: mode `$revenueOnly = true` (0 query tanpa `cashier.view`, 1 query dengan `cashier.view`), scan `statistics()` dipersempit ke bulan aktif, subquery `kamar_inap` disederhanakan, dan query `referensi_mobilejkn_bpjs_taskid` didorong dari indeks `reg_periksa.tgl_registrasi`.
+- `ReportController.php` & `ServiceVolumeReport.php`: menghapus eksekusi ganda `$previousResult` (pengurangan query 50%) dan mengoptimalkan urutan join `referensi_mobilejkn_bpjs_taskid`.
+- `SupportDashboardController.php`: membungkus katalog 12 tab Dashboard Penunjang dalam `SimrsCache::remember()` berbasis revisi delta.
+
+### Bukti Verifikasi
+
+- `php vendor/bin/pint --test` pada seluruh 10 file PHP yang dioptimasi lulus (`passed`).
+- `php artisan test --compact` pada 11 suite terkait lulus penuh: **32 passed (326 assertions)**.
+
+## 2026-12-09 - Periode Harian/Mingguan (Minggu 1–4), Perbaikan 6 & 9 Bulan, Grafik UPP, dan Panel Inovasi Dashboard Utama
+
+### Konteks
+
+Menindaklanjuti 4 permintaan lanjutan: (1) penambahan periode Harian dan Mingguan (Mingguan = per hari; Bulanan = Minggu 1–4/5) di seluruh tampilan data, (2) perbaikan kegagalan muat saat memilih 6 Bulan dan 9 Bulan, (3) tampilan grafik & informasi pemanfaatan Input Data Inovasi di Dashboard Utama, dan (4) tambahan grafik UPP dari Input Mutu di Dashboard Utama.
+
+### Keputusan
+
+- **Perbaikan 6 Bulan & 9 Bulan**: hasil inspeksi log (`Maximum execution time of 1200 seconds exceeded`) menunjukkan query `kamar_inap` dengan correlated `NOT EXISTS + EXISTS` serta scan penuh `inpatientDemographics` dan `referensi_mobilejkn_bpjs_taskid` menyebabkan timeout pada rentang 6–9 bulan. Seluruh query tersebut ditulis ulang berbasis agregasi `MIN(tgl_masuk) GROUP BY no_rawat`, `INNER JOIN` langsung untuk lab, penghapusan query Task ID yang tidak dipakai di Dashboard Utama (`$includeTaskIds = false`), batas minimal `date_range_max_days = 366`, dan `PDO::ATTR_TIMEOUT` minimal 15 detik.
+- **Periode Harian & Mingguan**: menambahkan `display_mode=week` (7 hari terakhir per hari), `period=daily` & `period=monthly_weeks` (`Minggu 1`–`Minggu 4/5`) di `DashboardService`/`DashboardFilterRequest`/`DashboardApp.vue`, toggle `Minggu 1-4` vs `Per Hari` pada Dashboard Utama & Dashboard Pendapatan, section `Pelayanan Per Minggu` (diturunkan dari `$daily` tanpa query tambahan) di `ServiceVolumeReport` + tab `Mingguan` di `ServiceReportDashboard.vue`, serta tombol preset `Hari Ini`, `Mingguan (7 Hari)`, `Bulan Ini`, `3/6/9 Bulan` di seluruh dashboard.
+- **Grafik UPP & Input Data Inovasi di Dashboard Utama**: `DashboardController::__invoke()` menyertakan payload lokal `upp` (`ComplaintManagementReport`) dan `innovations` (5 tabel inovasi) yang dirender oleh komponen Vue `UppDashboardPanel.vue` dan `InnovationDashboardPanel.vue` tanpa membebani database `simrs`.
+
+### Bukti Verifikasi
+
+- `npm run build` (`vite build`) lulus dalam `5.83s`.
+- `php vendor/bin/pint --test` pada seluruh 9 file PHP terkait lulus (`passed`).
+- `php artisan test --compact` pada 8 suite terkait (`DashboardStatisticsTest`, `DashboardDisplayModeTest`, `DashboardDataTest`, `VueFrontendContractTest`, `ServiceChartOnlyReportsTest`, `ReferrerCategoryReportTest`, `InnovationDataTest`, `IncrementalCacheTest`) lulus penuh: **31 passed (330 assertions)**.

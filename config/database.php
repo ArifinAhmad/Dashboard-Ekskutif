@@ -77,7 +77,7 @@ return [
             'strict' => false,
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
-                PDO::ATTR_TIMEOUT => (int) env('SIMRS_DB_TIMEOUT', 5),
+                PDO::ATTR_TIMEOUT => max(15, (int) env('SIMRS_DB_TIMEOUT', 30)),
                 PDO::MYSQL_ATTR_SSL_CA => env('SIMRS_DB_SSL_CA'),
             ]) : [],
         ],
@@ -163,7 +163,9 @@ return [
 
     'redis' => [
 
-        'client' => env('REDIS_CLIENT', 'predis'),
+        'client' => (env('REDIS_CLIENT', 'predis') === 'phpredis' && ! extension_loaded('redis'))
+            ? 'predis'
+            : env('REDIS_CLIENT', 'predis'),
 
         'options' => [
             'cluster' => env('REDIS_CLUSTER', 'redis'),
@@ -178,6 +180,8 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_DB', '0'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.8),
+            'read_write_timeout' => (float) env('REDIS_READ_WRITE_TIMEOUT', 1.5),
         ],
 
         'cache' => [
@@ -187,6 +191,8 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_CACHE_DB', '1'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.8),
+            'read_write_timeout' => (float) env('REDIS_READ_WRITE_TIMEOUT', 1.5),
         ],
 
         'session' => [
@@ -196,6 +202,8 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_SESSION_DB', '2'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.8),
+            'read_write_timeout' => (float) env('REDIS_READ_WRITE_TIMEOUT', 1.5),
         ],
 
         'queue' => [
@@ -205,6 +213,20 @@ return [
             'password' => env('REDIS_PASSWORD'),
             'port' => env('REDIS_PORT', '6379'),
             'database' => env('REDIS_QUEUE_DB', '3'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.8),
+            'read_write_timeout' => (float) env('REDIS_READ_WRITE_TIMEOUT', 1.5),
+        ],
+
+        'incremental' => [
+            'url' => env('REDIS_URL'),
+            'host' => env('REDIS_HOST', '127.0.0.1'),
+            'username' => env('REDIS_USERNAME'),
+            'password' => env('REDIS_PASSWORD'),
+            'port' => env('REDIS_PORT', '6379'),
+            'database' => env('REDIS_INCREMENTAL_DB', '4'),
+            'prefix' => env('REDIS_INCREMENTAL_PREFIX', Str::slug(env('APP_NAME', 'laravel'), '_').'_inc_'),
+            'timeout' => (float) env('REDIS_TIMEOUT', 0.8),
+            'read_write_timeout' => (float) env('REDIS_READ_WRITE_TIMEOUT', 1.5),
         ],
 
     ],

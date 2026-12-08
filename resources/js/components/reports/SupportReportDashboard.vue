@@ -387,6 +387,20 @@ const applyFilter = (refresh = false) => {
     window.location.assign(`${props.routes.show}?${params}`);
 };
 const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const applyDayPreset = (days) => {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days + 1);
+    fromDate.value = localDate(start);
+    toDate.value = localDate(end);
+    applyFilter(false);
+};
+const applyCurrentMonthPreset = () => {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth(), 1);
+    fromDate.value = localDate(start);
+    toDate.value = localDate(end);
+    applyFilter(false);
+};
 const applyMonthPreset = (months) => {
     const end = new Date();
     const start = new Date(end.getFullYear(), end.getMonth() - months + 1, 1);
@@ -424,7 +438,10 @@ const stockStatusTone = (status) => {
 
         <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div class="mb-3 flex flex-wrap gap-2">
-                <button v-for="months in [3,6,9]" :key="months" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700" @click="applyDayPreset(1)">Hari Ini</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700" @click="applyDayPreset(7)">Mingguan (7 Hari)</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700" @click="applyCurrentMonthPreset">Bulan Ini</button>
+                <button v-for="months in [3,6,9]" :key="months" type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
             </div>
             <div class="flex flex-col gap-4 lg:flex-row lg:items-end">
                 <div class="min-w-48">

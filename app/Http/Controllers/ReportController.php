@@ -35,12 +35,6 @@ class ReportController extends Controller
         $connected = $cached || $simrs->healthy();
         $result = $connected && $implemented ? $reports->get($module, $report, $from, $to) : ['summary' => [], 'sections' => []];
         $previousResult = ['summary' => [], 'sections' => []];
-        if ($connected && $implemented && $summaryCardReport) {
-            $periodDays = $from->diffInDays($to) + 1;
-            $previousTo = $from->subDay();
-            $previousFrom = $previousTo->subDays($periodDays - 1);
-            $previousResult = $reports->get($module, $report, $previousFrom, $previousTo);
-        }
         $administrativeReport = in_array($module, ['kasir', 'keuangan'], true)
             && in_array($report, ['dashboard-pendapatan', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
         $supportReport = ($module === 'pelayanan' && in_array($report, ['laboratorium', 'radiologi'], true))
@@ -258,7 +252,11 @@ class ReportController extends Controller
             return [
                 'id' => 'section-'.$index,
                 'title' => $section['title'],
-                'periodGroup' => str_contains($section['title'], 'Per Bulan') ? 'monthly' : (str_contains($section['title'], 'Per Tanggal') ? 'daily' : 'general'),
+                'periodGroup' => str_contains($section['title'], 'Per Bulan')
+                    ? 'monthly'
+                    : (str_contains($section['title'], 'Per Minggu')
+                        ? 'weekly'
+                        : (str_contains($section['title'], 'Per Tanggal') ? 'daily' : 'general')),
                 'chartType' => 'area',
                 'format' => $formats->contains('currency') ? 'currency' : 'number',
                 'categories' => $categories,

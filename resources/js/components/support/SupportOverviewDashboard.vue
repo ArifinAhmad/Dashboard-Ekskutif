@@ -32,6 +32,28 @@ const apply = () => {
         `${props.showUrl}?from=${fromDate.value}&to=${toDate.value}`,
     );
 };
+const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const applyDayPreset = (days) => {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days + 1);
+    fromDate.value = localDate(start);
+    toDate.value = localDate(end);
+    apply();
+};
+const applyCurrentMonthPreset = () => {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth(), 1);
+    fromDate.value = localDate(start);
+    toDate.value = localDate(end);
+    apply();
+};
+const applyMonthPreset = (months) => {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth() - months + 1, 1);
+    fromDate.value = localDate(start);
+    toDate.value = localDate(end);
+    apply();
+};
 const color = (index) =>
     ["#0d9488", "#f59e0b", "#f43f5e", "#2563eb", "#7c3aed", "#0891b2"][
         index % 6
@@ -194,8 +216,15 @@ const medicineMaximum = computed(() =>
             />
         </section>
         <section
-            class="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm lg:flex-row lg:items-end"
+            class="space-y-3 rounded-2xl bg-white p-4 shadow-sm"
         >
+            <div class="flex flex-wrap gap-2">
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyDayPreset(1)">Hari Ini</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyDayPreset(7)">Mingguan (7 Hari)</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyCurrentMonthPreset">Bulan Ini</button>
+                <button v-for="months in [3,6,9]" :key="months" type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
+            </div>
+            <div class="flex flex-col gap-3 lg:flex-row lg:items-end">
             <label class="grid flex-1 gap-1 text-xs"
                 >Dari<input
                     v-model="fromDate"
@@ -215,6 +244,7 @@ const medicineMaximum = computed(() =>
                 class="rounded-xl bg-teal-50 px-4 py-3 text-xs font-bold text-teal-700"
                 >{{ available }}/{{ cards.length }} sumber tersedia</span
             >
+            </div>
         </section>
         <section class="overflow-hidden rounded-2xl bg-white shadow-sm">
             <header class="border-b border-slate-100 p-5">

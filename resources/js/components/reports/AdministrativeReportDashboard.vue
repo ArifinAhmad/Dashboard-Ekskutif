@@ -108,7 +108,39 @@ const donutOptions = computed(() => ({
     tooltip: { y: { formatter: (value) => formatRupiah(value) } },
 }));
 
-const trendRows = computed(() => trendSection.value?.rows || []);
+const rawTrendRows = computed(() => trendSection.value?.rows || []);
+const trendGrouping = ref('days');
+const canGroupTrendByWeek = computed(() =>
+    rawTrendRows.value.length > 7 && rawTrendRows.value.every((row) => /^\d{2}-\d{2}-\d{4}$/.test(String(row.periode || ''))),
+);
+const trendRows = computed(() => {
+    if (!canGroupTrendByWeek.value || trendGrouping.value !== 'weeks') {
+        return rawTrendRows.value;
+    }
+    const grouped = new Map();
+    const months = new Set(rawTrendRows.value.map((row) => String(row.periode).slice(3)));
+    const multiMonth = months.size > 1;
+    rawTrendRows.value.forEach((row) => {
+        const [dd, mm, yyyy] = String(row.periode).split('-');
+        const day = Number.parseInt(dd, 10) || 1;
+        const week = Math.min(5, Math.max(1, Math.ceil(day / 7)));
+        const key = `${yyyy}-${mm}-W${week}`;
+        if (!grouped.has(key)) {
+            const range = week === 1 ? '1-7' : week === 2 ? '8-14' : week === 3 ? '15-21' : week === 4 ? '22-28' : '29-akhir';
+            grouped.set(key, {
+                periode: multiMonth ? `Minggu ${week} (${mm}/${yyyy})` : `Minggu ${week} (${range})`,
+                rawat_jalan: 0,
+                rawat_inap: 0,
+                total: 0,
+            });
+        }
+        const entry = grouped.get(key);
+        entry.rawat_jalan += Number(row.rawat_jalan || 0);
+        entry.rawat_inap += Number(row.rawat_inap || 0);
+        entry.total += Number(row.total || 0);
+    });
+    return Array.from(grouped.values());
+});
 const trendSeries = computed(() => [
     { name: 'Rawat Jalan', data: trendRows.value.map((row) => Number(row.rawat_jalan || 0)) },
     { name: 'Rawat Inap', data: trendRows.value.map((row) => Number(row.rawat_inap || 0)) },
@@ -182,6 +214,20 @@ const applyFilter = (refresh = false) => {
     window.location.assign(`${props.routes.show}?${params}`);
 };
 const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const applyDayPreset = (days) => {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days + 1);
+    fromDate.value = localDate(start);
+    toDate.value = localDate(end);
+    applyFilter(false);
+};
+const applyCurrentMonthPreset = () => {
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth(), 1);
+    fromDate.value = localDate(start);
+    toDate.value = localDate(end);
+    applyFilter(false);
+};
 const applyMonthPreset = (months) => {
     const end = new Date();
     const start = new Date(end.getFullYear(), end.getMonth() - months + 1, 1);
@@ -216,7 +262,10 @@ const applyMonthPreset = (months) => {
 
         <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div class="mb-3 flex flex-wrap gap-2">
-                <button v-for="months in [3,6,9]" :key="months" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyDayPreset(1)">Hari Ini</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyDayPreset(7)">Mingguan (7 Hari)</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyCurrentMonthPreset">Bulan Ini (Minggu 1-4)</button>
+                <button v-for="months in [3,6,9]" :key="months" type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
             </div>
             <div class="flex flex-col gap-4 lg:flex-row lg:items-end">
                 <div class="min-w-48">
@@ -253,10 +302,16 @@ const applyMonthPreset = (months) => {
             <template v-if="isRevenueDashboard">
                 <section class="grid gap-6 xl:grid-cols-[1.35fr_.65fr]">
                     <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                        <div class="border-b border-slate-100 pb-4">
-                            <p class="text-[10px] font-black uppercase tracking-wider text-teal-600">Tren Pendapatan</p>
-                            <h2 class="mt-1 text-xl font-bold text-slate-900">{{ trendSection?.title || 'Tren Pendapatan Non-BPJS' }}</h2>
-                            <p class="mt-1 text-xs text-slate-400">Pergerakan pendapatan Rawat Jalan, Rawat Inap, dan total pembayaran selain BPJS.</p>
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                            <div>
+                                <p class="text-[10px] font-black uppercase tracking-wider text-teal-600">Tren Pendapatan</p>
+                                <h2 class="mt-1 text-xl font-bold text-slate-900">{{ trendSection?.title || 'Tren Pendapatan Non-BPJS' }}</h2>
+                                <p class="mt-1 text-xs text-slate-400">Pergerakan pendapatan Rawat Jalan, Rawat Inap, dan total pembayaran selain BPJS.</p>
+                            </div>
+                            <div v-if="canGroupTrendByWeek" class="inline-flex rounded-xl bg-slate-100 p-1">
+                                <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-bold transition" :class="trendGrouping === 'weeks' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-500'" @click="trendGrouping = 'weeks'">Minggu 1-4</button>
+                                <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-bold transition" :class="trendGrouping === 'days' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-500'" @click="trendGrouping = 'days'">Per Hari</button>
+                            </div>
                         </div>
                         <div v-if="loading" class="mt-5 h-80 animate-pulse rounded-xl bg-slate-100"></div>
                         <VueApexCharts v-else-if="trendRows.length" class="mt-5" type="area" height="350" :options="trendOptions" :series="trendSeries" />

@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Cache;
 
 class SimrsCache
 {
+    private const COOLDOWN_CACHE_KEY = 'simrs:primary_cache:cooldown_until';
+
     private static int $primaryUnavailableUntil = 0;
 
     public function remember(string $key, int $ttl, callable $resolver): array
@@ -23,7 +25,7 @@ class SimrsCache
             $cached = $this->decode($cache->get($key));
         } catch (\Throwable $exception) {
             if (! $fallback) {
-                self::$primaryUnavailableUntil = time() + (int) config('simrs.cache_failure_cooldown', 30);
+                $this->markPrimaryUnavailable();
                 [$cache] = $this->fallbackRepository();
                 $cached = $this->decode($cache->get($key));
             } else {
@@ -61,7 +63,7 @@ class SimrsCache
             }
             if ($resolved) {
                 if (! $fallback) {
-                    self::$primaryUnavailableUntil = time() + (int) config('simrs.cache_failure_cooldown', 30);
+                    $this->markPrimaryUnavailable();
                     [$fallbackCache] = $this->fallbackRepository();
                     try {
                         $fallbackCache->put($key, $this->encode($resolvedValue), $ttl);
@@ -72,7 +74,7 @@ class SimrsCache
                 return [$resolvedValue, false];
             }
             if (! $fallback) {
-                self::$primaryUnavailableUntil = time() + (int) config('simrs.cache_failure_cooldown', 30);
+                $this->markPrimaryUnavailable();
                 [$fallbackCache] = $this->fallbackRepository();
 
                 return $this->rememberOn($fallbackCache, $key, $ttl, $resolver);
@@ -87,7 +89,7 @@ class SimrsCache
         try {
             return $cache->has($key);
         } catch (\Throwable) {
-            self::$primaryUnavailableUntil = time() + (int) config('simrs.cache_failure_cooldown', 30);
+            $this->markPrimaryUnavailable();
             [$fallback] = $this->fallbackRepository();
 
             return $fallback->has($key);
@@ -129,11 +131,42 @@ class SimrsCache
 
     private function repository(): array
     {
-        if (self::$primaryUnavailableUntil > time()) {
+        $store = (string) config('simrs.cache_store', 'file');
+        if ($store === 'redis' && $this->isPrimaryOnCooldown()) {
             return $this->fallbackRepository();
         }
 
-        return [Cache::store(config('simrs.cache_store')), false];
+        return [Cache::store($store), false];
+    }
+
+    private function isPrimaryOnCooldown(): bool
+    {
+        $now = time();
+        if (self::$primaryUnavailableUntil > $now) {
+            return true;
+        }
+        try {
+            $until = (int) Cache::store(config('simrs.cache_fallback_store', 'file'))->get(self::COOLDOWN_CACHE_KEY, 0);
+            if ($until > $now) {
+                self::$primaryUnavailableUntil = $until;
+
+                return true;
+            }
+        } catch (\Throwable) {
+        }
+
+        return false;
+    }
+
+    private function markPrimaryUnavailable(): void
+    {
+        $cooldown = max(10, (int) config('simrs.cache_failure_cooldown', 60));
+        $until = time() + $cooldown;
+        self::$primaryUnavailableUntil = $until;
+        try {
+            Cache::store(config('simrs.cache_fallback_store', 'file'))->put(self::COOLDOWN_CACHE_KEY, $until, $cooldown);
+        } catch (\Throwable) {
+        }
     }
 
     private function fallbackRepository(): array

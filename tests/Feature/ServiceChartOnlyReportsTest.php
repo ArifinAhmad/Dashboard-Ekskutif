@@ -29,7 +29,7 @@ class ServiceChartOnlyReportsTest extends TestCase
         $this->mock(ReadOnlySimrs::class, fn (MockInterface $mock) => $mock->shouldReceive('healthy')->times(3)->andReturnTrue());
         $this->mock(ReportManager::class, function (MockInterface $mock): void {
             $mock->shouldReceive('has')->times(3)->andReturnFalse();
-            $mock->shouldReceive('get')->times(6)->andReturn([
+            $mock->shouldReceive('get')->times(3)->andReturn([
                 'summary' => ['Total kunjungan' => 12, 'Pasien baru' => 5, 'Pasien lama' => 7],
                 'sections' => [
                     [
@@ -103,7 +103,7 @@ class ServiceChartOnlyReportsTest extends TestCase
                 'rows' => collect([(object) ['label' => $title, 'total' => 10]]),
             ])->all();
             $mock->shouldReceive('has')->once()->andReturnFalse();
-            $mock->shouldReceive('get')->twice()->andReturn(['summary' => ['Total kunjungan' => 10], 'sections' => $sections]);
+            $mock->shouldReceive('get')->once()->andReturn(['summary' => ['Total kunjungan' => 10], 'sections' => $sections]);
         });
 
         $this->actingAs($user)->get('/laporan/pelayanan/rawat-jalan?from=2026-11-01&to=2026-11-02')

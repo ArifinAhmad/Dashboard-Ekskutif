@@ -2,12 +2,15 @@
 
 namespace App\Services\Simrs;
 
+use App\Services\IncrementalCacheService;
 use Carbon\CarbonImmutable;
 
 class ReportManager
 {
     /** @var array<string, array<string, mixed>> */
     private array $requestCache = [];
+
+    private ?IncrementalCacheService $incremental;
 
     public function __construct(
         private ServiceVolumeReport $services,
@@ -17,7 +20,10 @@ class ReportManager
         private QualityReport $quality,
         private CashierReport $cashier,
         private SimrsCache $cache,
-    ) {}
+        ?IncrementalCacheService $incremental = null,
+    ) {
+        $this->incremental = $incremental ?? (app()->bound(IncrementalCacheService::class) ? app(IncrementalCacheService::class) : null);
+    }
 
     public function get(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): array
     {
@@ -75,10 +81,26 @@ class ReportManager
 
     private function cacheKey(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): string
     {
+        $revisionTag = $this->revisionTag($module, $to);
+
         return implode(':', [
-            'simrs', 'report', 'schema-v14', config('simrs.report_cache_version'),
+            'simrs', 'report', 'schema-v14', config('simrs.report_cache_version'), $revisionTag,
             $module, $report, $from->toDateString(), $to->toDateString(),
         ]);
+    }
+
+    private function revisionTag(string $module, CarbonImmutable $to): string
+    {
+        if (! config('simrs.incremental_enabled', true)) {
+            return 'rev-0';
+        }
+        $today = CarbonImmutable::today(config('app.timezone'));
+        if ($to->lessThan($today->subDays((int) config('simrs.report_cache_recent_days', 7)))) {
+            return 'rev-hist';
+        }
+        $revision = ($this->incremental ?? app(IncrementalCacheService::class))->moduleRevision($module);
+
+        return "rev-{$revision}";
     }
 
     private function ttl(CarbonImmutable $to): int

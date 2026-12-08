@@ -2,20 +2,41 @@
 
 namespace App\Services\Simrs;
 
+use App\Services\IncrementalCacheService;
 use Carbon\CarbonImmutable;
 
 class DashboardService
 {
     private GeographyNormalizer $geography;
 
-    public function __construct(private ReadOnlySimrs $simrs, private SimrsCache $cache, ?GeographyNormalizer $geography = null)
-    {
+    private ?IncrementalCacheService $incremental;
+
+    public function __construct(
+        private ReadOnlySimrs $simrs,
+        private SimrsCache $cache,
+        ?GeographyNormalizer $geography = null,
+        ?IncrementalCacheService $incremental = null,
+    ) {
         $this->geography = $geography ?? new GeographyNormalizer;
+        $this->incremental = $incremental ?? (app()->bound(IncrementalCacheService::class) ? app(IncrementalCacheService::class) : null);
     }
 
-    public function get(CarbonImmutable $from, CarbonImmutable $to, bool $includeFinancial = false, bool $includePatientIdentity = false): array
+    public function get(CarbonImmutable $from, CarbonImmutable $to, bool $includeFinancial = false, bool $includePatientIdentity = false, bool $revenueOnly = false): array
     {
+        if ($revenueOnly && ! $includeFinancial) {
+            return ['dailyRevenue' => collect()];
+        }
+
         $dates = [$from->toDateString(), $to->addDay()->toDateString()];
+
+        if ($revenueOnly) {
+            $cacheKey = $this->cacheKey($from, $to, true, false).':revenue-only';
+
+            return $this->cache->remember($cacheKey, config('simrs.cache_ttl'), fn (): array => [
+                'dailyRevenue' => collect($this->queryDailyRevenue($from, $to, $dates))->values(),
+            ]);
+        }
+
         $periodDays = $from->diffInDays($to) + 1;
         $previousFrom = $from->subDays($periodDays);
 
@@ -157,47 +178,7 @@ class DashboardService
                 ORDER BY tgl_registrasi
             SQL, [config('simrs.igd_code'), config('simrs.igd_code'), $previousFrom->toDateString(), $to->addDay()->toDateString()]);
 
-            $revenueMonthly = $from->diffInDays($to) > 62;
-            $revenueDateExpr = $revenueMonthly ? "DATE_FORMAT(%s, '%%Y-%%m')" : 'DATE(%s)';
-            $jalanDate = sprintf($revenueDateExpr, 'n.tanggal');
-            $inapDate = sprintf($revenueDateExpr, 'n.tanggal');
-            $jualDate = sprintf($revenueDateExpr, 'p.tgl_jual');
-            $depositDate = sprintf($revenueDateExpr, 'd.tgl_deposit');
-
-            $dailyRevenue = $includeFinancial ? $this->simrs->select(<<<SQL
-                SELECT x.tanggal,
-                    SUM(x.rawat_jalan) AS rawat_jalan,
-                    SUM(x.rawat_inap) AS rawat_inap,
-                    SUM(x.farmasi) AS farmasi,
-                    SUM(x.lainnya) AS lainnya,
-                    SUM(x.total) AS total
-                FROM (
-                    SELECT {$jalanDate} AS tanggal, SUM(d.besar_bayar) AS rawat_jalan, 0 AS rawat_inap, 0 AS farmasi, 0 AS lainnya, SUM(d.besar_bayar) AS total
-                    FROM detail_nota_jalan d
-                    INNER JOIN nota_jalan n ON n.no_rawat = d.no_rawat
-                    WHERE n.tanggal >= ? AND n.tanggal < ?
-                    GROUP BY {$jalanDate}
-                    UNION ALL
-                    SELECT {$inapDate}, 0, SUM(d.besar_bayar), 0, 0, SUM(d.besar_bayar)
-                    FROM detail_nota_inap d
-                    INNER JOIN nota_inap n ON n.no_rawat = d.no_rawat
-                    WHERE n.tanggal >= ? AND n.tanggal < ?
-                    GROUP BY {$inapDate}
-                    UNION ALL
-                    SELECT {$jualDate}, 0, 0, SUM(d.total), 0, SUM(d.total)
-                    FROM penjualan p
-                    INNER JOIN detailjual d ON d.nota_jual = p.nota_jual
-                    WHERE p.tgl_jual >= ? AND p.tgl_jual < ? AND p.status = 'Sudah Dibayar'
-                    GROUP BY {$jualDate}
-                    UNION ALL
-                    SELECT {$depositDate}, 0, 0, 0, SUM(d.besar_deposit), SUM(d.besar_deposit)
-                    FROM deposit d
-                    WHERE d.tgl_deposit >= ? AND d.tgl_deposit < ?
-                    GROUP BY {$depositDate}
-                ) x
-                GROUP BY x.tanggal
-                ORDER BY x.tanggal
-            SQL, [...$dates, ...$dates, ...$dates, ...$dates]) : collect();
+            $dailyRevenue = $includeFinancial ? $this->queryDailyRevenue($from, $to, $dates) : collect();
 
             $topDoctors = $this->simrs->select(<<<'SQL'
                 SELECT d.nm_dokter AS nama, COALESCE(s.nm_sps, 'Dokter Umum') AS spesialisasi,
@@ -248,15 +229,16 @@ class DashboardService
         });
     }
 
-    public function statistics(CarbonImmutable $asOf, string $period = 'monthly', ?int $year = null, ?int $month = null, ?CarbonImmutable $rangeFrom = null, ?CarbonImmutable $rangeTo = null): array
+    public function statistics(CarbonImmutable $asOf, string $period = 'monthly', ?int $year = null, ?int $month = null, ?CarbonImmutable $rangeFrom = null, ?CarbonImmutable $rangeTo = null, bool $includeTaskIds = true): array
     {
         $selectedYear = $year ?? $asOf->year;
         $selectedMonth = $month ?? $asOf->month;
-        [$from, $to, $bucketFormat, $labels] = $this->statisticsRange($asOf, $period, $selectedYear, $selectedMonth, $rangeFrom, $rangeTo);
+        [$from, $to, $bucketFormat, $labels, $groupByMonthWeek] = $this->statisticsRange($asOf, $period, $selectedYear, $selectedMonth, $rangeFrom, $rangeTo);
         $igdCode = config('simrs.igd_code');
-        $cacheKey = "simrs:dashboard:statistics:v5:{$period}:{$from->toDateString()}:{$to->toDateString()}:{$asOf->toDateString()}:igd-{$igdCode}";
+        $rev = $this->dashboardRevision();
+        $cacheKey = "simrs:dashboard:statistics:v7:rev-{$rev}:{$period}:t".(int) $includeTaskIds.":{$from->toDateString()}:{$to->toDateString()}:{$asOf->toDateString()}:igd-{$igdCode}";
 
-        return $this->cache->remember($cacheKey, config('simrs.cache_ttl'), function () use ($asOf, $bucketFormat, $from, $igdCode, $labels, $period, $selectedMonth, $selectedYear, $to) {
+        return $this->cache->remember($cacheKey, config('simrs.cache_ttl'), function () use ($asOf, $bucketFormat, $from, $groupByMonthWeek, $igdCode, $includeTaskIds, $labels, $period, $selectedMonth, $selectedYear, $to) {
             $registrationSeries = $this->simrs->select("SELECT DATE_FORMAT(r.tgl_registrasi, ?) AS bucket,
                     SUM(r.kd_poli <> ?) AS ralan,
                     SUM(r.kd_poli = ?) AS igd
@@ -264,20 +246,15 @@ class DashboardService
                 WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ? AND r.stts <> 'Batal'
                 GROUP BY bucket ORDER BY bucket", [$bucketFormat, $igdCode, $igdCode, $from->toDateString(), $to->toDateString()]);
 
-            $inpatientSeries = $this->simrs->select("SELECT DATE_FORMAT(ki.tgl_masuk, ?) AS bucket, COUNT(DISTINCT ki.no_rawat) AS ranap
-                FROM kamar_inap ki
-                INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat
-                WHERE ki.tgl_masuk >= ? AND ki.tgl_masuk < ? AND r.stts <> 'Batal'
-                    AND NOT EXISTS (
-                        SELECT 1 FROM kamar_inap earlier
-                        WHERE earlier.no_rawat = ki.no_rawat
-                            AND (earlier.tgl_masuk < ki.tgl_masuk OR (earlier.tgl_masuk = ki.tgl_masuk AND earlier.jam_masuk < ki.jam_masuk))
-                    )
-                    AND EXISTS (
-                        SELECT 1 FROM kamar_inap valid_segment
-                        WHERE valid_segment.no_rawat = ki.no_rawat
-                            AND valid_segment.stts_pulang <> 'Pindah Kamar'
-                    )
+            $inpatientSeries = $this->simrs->select("SELECT DATE_FORMAT(x.tanggal, ?) AS bucket, COUNT(*) AS ranap
+                FROM (
+                    SELECT ki.no_rawat, MIN(ki.tgl_masuk) AS tanggal
+                    FROM kamar_inap ki
+                    INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat
+                    WHERE ki.tgl_masuk >= ? AND ki.tgl_masuk < ? AND r.stts <> 'Batal'
+                        AND ki.stts_pulang <> 'Pindah Kamar'
+                    GROUP BY ki.no_rawat
+                ) x
                 GROUP BY bucket ORDER BY bucket", [$bucketFormat, $from->toDateString(), $to->toDateString()]);
 
             $monthStart = $asOf->startOfMonth();
@@ -286,7 +263,7 @@ class DashboardService
             $selectedEnd = ($rangeTo ?? $to->subDay())->addDay();
             $selectedDays = $selectedStart->diffInDays($selectedEnd);
             $previousSelectedStart = $selectedStart->subDays($selectedDays);
-            $summaryStart = $yearStart->subYear();
+            $summaryStart = $monthStart->subMonth();
             if ($previousSelectedStart->isBefore($summaryStart)) {
                 $summaryStart = $previousSelectedStart;
             }
@@ -337,11 +314,7 @@ class DashboardService
                     SELECT ki.no_rawat, MIN(ki.tgl_masuk) AS tanggal
                     FROM kamar_inap ki INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat
                     WHERE ki.tgl_masuk >= ? AND ki.tgl_masuk < ? AND r.stts <> 'Batal'
-                        AND EXISTS (
-                            SELECT 1 FROM kamar_inap valid_segment
-                            WHERE valid_segment.no_rawat = ki.no_rawat
-                                AND valid_segment.stts_pulang <> 'Pindah Kamar'
-                        )
+                        AND ki.stts_pulang <> 'Pindah Kamar'
                     GROUP BY ki.no_rawat
                 ) x
             SQL, [
@@ -368,18 +341,22 @@ class DashboardService
                 $mjknRows = collect();
             }
 
-            try {
-                $mjknTaskRows = $this->simrs->select("SELECT CAST(t.taskid AS CHAR) AS task_id,
-                        COUNT(DISTINCT t.no_rawat) AS total,
-                        COUNT(DISTINCT CASE WHEN m.no_rawat IS NOT NULL THEN t.no_rawat END) AS mjkn,
-                        COUNT(DISTINCT CASE WHEN m.no_rawat IS NULL THEN t.no_rawat END) AS non_mjkn
-                    FROM referensi_mobilejkn_bpjs_taskid t
-                    INNER JOIN reg_periksa r ON r.no_rawat = t.no_rawat
-                    LEFT JOIN referensi_mobilejkn_bpjs m ON m.no_rawat = t.no_rawat
-                    WHERE r.kd_poli <> ? AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ? AND r.stts <> 'Batal'
-                    GROUP BY t.taskid
-                    ORDER BY CAST(t.taskid AS UNSIGNED)", [$igdCode, $from->toDateString(), $to->toDateString()]);
-            } catch (\Throwable) {
+            if ($includeTaskIds) {
+                try {
+                    $mjknTaskRows = $this->simrs->select("SELECT CAST(t.taskid AS CHAR) AS task_id,
+                            COUNT(DISTINCT t.no_rawat) AS total,
+                            COUNT(DISTINCT CASE WHEN m.no_rawat IS NOT NULL THEN t.no_rawat END) AS mjkn,
+                            COUNT(DISTINCT CASE WHEN m.no_rawat IS NULL THEN t.no_rawat END) AS non_mjkn
+                        FROM reg_periksa r
+                        INNER JOIN referensi_mobilejkn_bpjs_taskid t ON t.no_rawat = r.no_rawat
+                        LEFT JOIN referensi_mobilejkn_bpjs m ON m.no_rawat = r.no_rawat
+                        WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ? AND r.kd_poli <> ? AND r.stts <> 'Batal'
+                        GROUP BY t.taskid
+                        ORDER BY CAST(t.taskid AS UNSIGNED)", [$from->toDateString(), $to->toDateString(), $igdCode]);
+                } catch (\Throwable) {
+                    $mjknTaskRows = collect();
+                }
+            } else {
                 $mjknTaskRows = collect();
             }
 
@@ -395,8 +372,8 @@ class DashboardService
                             WHEN r.status_lanjut = 'Ranap' THEN 'Rawat Inap'
                             ELSE 'Rawat Jalan'
                         END AS instalasi,
-                        COUNT(DISTINCT r.no_rawat) AS total_kunjungan,
-                        COUNT(DISTINCT CASE WHEN sse.id_encounter IS NOT NULL AND TRIM(sse.id_encounter) <> '' THEN r.no_rawat END) AS terkirim
+                        COUNT(*) AS total_kunjungan,
+                        SUM(CASE WHEN sse.id_encounter IS NOT NULL AND sse.id_encounter <> '' THEN 1 ELSE 0 END) AS terkirim
                     FROM reg_periksa r
                     LEFT JOIN poliklinik p ON p.kd_poli = r.kd_poli
                     LEFT JOIN satu_sehat_encounter sse ON sse.no_rawat = r.no_rawat
@@ -407,9 +384,18 @@ class DashboardService
                 $satusehatRows = collect();
             }
 
+            $bucketResolver = static function (string $bucket) use ($groupByMonthWeek): string {
+                if (! $groupByMonthWeek || strlen($bucket) < 10) {
+                    return $bucket;
+                }
+                $day = (int) substr($bucket, 8, 2);
+
+                return 'W'.min(5, max(1, (int) ceil($day / 7)));
+            };
+
             $mjknRows = collect($mjknRows);
             $satusehatRows = collect($satusehatRows);
-            $satusehatByBucket = $satusehatRows->groupBy('bucket')->map(function ($items): object {
+            $satusehatByBucket = $satusehatRows->groupBy(fn ($row) => $bucketResolver((string) ($row->bucket ?? '')))->map(function ($items): object {
                 $total = (int) $items->sum('total_kunjungan');
                 $sent = (int) $items->sum('terkirim');
 
@@ -419,7 +405,7 @@ class DashboardService
                     'percentage' => $total > 0 ? round(($sent / $total) * 100, 1) : 0.0,
                 ];
             });
-            $mjknByBucket = $mjknRows->groupBy('bucket')->map(function ($items): object {
+            $mjknByBucket = $mjknRows->groupBy(fn ($row) => $bucketResolver((string) ($row->bucket ?? '')))->map(function ($items): object {
                 return (object) [
                     'booking' => (int) $items->sum('total'),
                     'checkin' => (int) $items->filter(fn ($row) => strcasecmp((string) ($row->status ?? ''), 'Checkin') === 0)->sum('total'),
@@ -427,8 +413,17 @@ class DashboardService
                 ];
             });
 
-            $registrationByBucket = collect($registrationSeries)->keyBy('bucket');
-            $inpatientByBucket = collect($inpatientSeries)->keyBy('bucket');
+            $registrationByBucket = collect($registrationSeries)
+                ->groupBy(fn ($row) => $bucketResolver((string) ($row->bucket ?? '')))
+                ->map(fn ($items) => (object) [
+                    'ralan' => (int) $items->sum('ralan'),
+                    'igd' => (int) $items->sum('igd'),
+                ]);
+            $inpatientByBucket = collect($inpatientSeries)
+                ->groupBy(fn ($row) => $bucketResolver((string) ($row->bucket ?? '')))
+                ->map(fn ($items) => (object) [
+                    'ranap' => (int) $items->sum('ranap'),
+                ]);
             $series = collect($labels)->map(fn (array $label) => [
                 'bucket' => $label['bucket'],
                 'label' => $label['label'],
@@ -615,7 +610,7 @@ class DashboardService
                     $cursor = $cursor->addMonth();
                 }
 
-                return [$from, $to, '%Y-%m', $labels->all()];
+                return [$from, $to, '%Y-%m', $labels->all(), false];
             }
             $labels = collect(range(0, $from->diffInDays($to) - 1))->map(function (int $offset) use ($from) {
                 $date = $from->addDays($offset);
@@ -623,7 +618,38 @@ class DashboardService
                 return ['bucket' => $date->format('Y-m-d'), 'label' => $date->translatedFormat('d M')];
             })->all();
 
-            return [$from, $to, '%Y-%m-%d', $labels];
+            return [$from, $to, '%Y-%m-%d', $labels, false];
+        }
+
+        if ($period === 'daily') {
+            $from = $rangeFrom ? $rangeFrom->startOfDay() : CarbonImmutable::create($year, $month, 1)->startOfDay();
+            $to = $rangeTo ? $rangeTo->addDay()->startOfDay() : $from->endOfMonth()->addDay()->startOfDay();
+            $days = max(1, min(62, $from->diffInDays($to)));
+            $labels = collect(range(0, $days - 1))->map(function (int $offset) use ($from) {
+                $date = $from->addDays($offset);
+
+                return ['bucket' => $date->format('Y-m-d'), 'label' => $date->translatedFormat('d M')];
+            })->all();
+
+            return [$from, $to, '%Y-%m-%d', $labels, false];
+        }
+
+        if ($period === 'monthly_weeks') {
+            $from = CarbonImmutable::create($year, $month, 1)->startOfDay();
+            $endOfMonth = $from->endOfMonth();
+            $to = $endOfMonth->addDay()->startOfDay();
+            $monthShort = $from->translatedFormat('M');
+            $labels = [
+                ['bucket' => 'W1', 'label' => "Minggu 1 (1-7 {$monthShort})"],
+                ['bucket' => 'W2', 'label' => "Minggu 2 (8-14 {$monthShort})"],
+                ['bucket' => 'W3', 'label' => "Minggu 3 (15-21 {$monthShort})"],
+                ['bucket' => 'W4', 'label' => "Minggu 4 (22-28 {$monthShort})"],
+            ];
+            if ($endOfMonth->day > 28) {
+                $labels[] = ['bucket' => 'W5', 'label' => "Minggu 5 (29-{$endOfMonth->day} {$monthShort})"];
+            }
+
+            return [$from, $to, '%Y-%m-%d', $labels, true];
         }
 
         if ($period === 'weekly') {
@@ -635,7 +661,7 @@ class DashboardService
                 return ['bucket' => $date->format('Y-m-d'), 'label' => $date->translatedFormat('D, d M')];
             })->all();
 
-            return [$from, $to, '%Y-%m-%d', $labels];
+            return [$from, $to, '%Y-%m-%d', $labels, false];
         }
 
         if ($period === 'yearly') {
@@ -643,7 +669,7 @@ class DashboardService
             $to = CarbonImmutable::create($year + 1, 1, 1);
             $labels = collect(range($year - 4, $year))->map(fn (int $item) => ['bucket' => (string) $item, 'label' => (string) $item])->all();
 
-            return [$from, $to, '%Y', $labels];
+            return [$from, $to, '%Y', $labels, false];
         }
 
         $from = CarbonImmutable::create($year, 1, 1);
@@ -654,11 +680,67 @@ class DashboardService
             return ['bucket' => $date->format('Y-m'), 'label' => $date->translatedFormat('M')];
         })->all();
 
-        return [$from, $to, '%Y-%m', $labels];
+        return [$from, $to, '%Y-%m', $labels, false];
+    }
+
+    private function queryDailyRevenue(CarbonImmutable $from, CarbonImmutable $to, array $dates)
+    {
+        $revenueMonthly = $from->diffInDays($to) > 62;
+        $revenueDateExpr = $revenueMonthly ? "DATE_FORMAT(%s, '%%Y-%%m')" : 'DATE(%s)';
+        $jalanDate = sprintf($revenueDateExpr, 'n.tanggal');
+        $inapDate = sprintf($revenueDateExpr, 'n.tanggal');
+        $jualDate = sprintf($revenueDateExpr, 'p.tgl_jual');
+        $depositDate = sprintf($revenueDateExpr, 'd.tgl_deposit');
+
+        return $this->simrs->select(<<<SQL
+            SELECT x.tanggal,
+                SUM(x.rawat_jalan) AS rawat_jalan,
+                SUM(x.rawat_inap) AS rawat_inap,
+                SUM(x.farmasi) AS farmasi,
+                SUM(x.lainnya) AS lainnya,
+                SUM(x.total) AS total
+            FROM (
+                SELECT {$jalanDate} AS tanggal, SUM(d.besar_bayar) AS rawat_jalan, 0 AS rawat_inap, 0 AS farmasi, 0 AS lainnya, SUM(d.besar_bayar) AS total
+                FROM detail_nota_jalan d
+                INNER JOIN nota_jalan n ON n.no_rawat = d.no_rawat
+                WHERE n.tanggal >= ? AND n.tanggal < ?
+                GROUP BY {$jalanDate}
+                UNION ALL
+                SELECT {$inapDate}, 0, SUM(d.besar_bayar), 0, 0, SUM(d.besar_bayar)
+                FROM detail_nota_inap d
+                INNER JOIN nota_inap n ON n.no_rawat = d.no_rawat
+                WHERE n.tanggal >= ? AND n.tanggal < ?
+                GROUP BY {$inapDate}
+                UNION ALL
+                SELECT {$jualDate}, 0, 0, SUM(d.total), 0, SUM(d.total)
+                FROM penjualan p
+                INNER JOIN detailjual d ON d.nota_jual = p.nota_jual
+                WHERE p.tgl_jual >= ? AND p.tgl_jual < ? AND p.status = 'Sudah Dibayar'
+                GROUP BY {$jualDate}
+                UNION ALL
+                SELECT {$depositDate}, 0, 0, 0, SUM(d.besar_deposit), SUM(d.besar_deposit)
+                FROM deposit d
+                WHERE d.tgl_deposit >= ? AND d.tgl_deposit < ?
+                GROUP BY {$depositDate}
+            ) x
+            GROUP BY x.tanggal
+            ORDER BY x.tanggal
+        SQL, [...$dates, ...$dates, ...$dates, ...$dates]);
     }
 
     private function cacheKey(CarbonImmutable $from, CarbonImmutable $to, bool $includeFinancial, bool $includePatientIdentity): string
     {
-        return 'simrs:dashboard:v11:'.$from->toDateString().':'.$to->toDateString().':financial-'.(int) $includeFinancial.':patients-'.(int) $includePatientIdentity;
+        $rev = $this->dashboardRevision();
+
+        return 'simrs:dashboard:v11:rev-'.$rev.':'.$from->toDateString().':'.$to->toDateString().':financial-'.(int) $includeFinancial.':patients-'.(int) $includePatientIdentity;
+    }
+
+    private function dashboardRevision(): int
+    {
+        if (! config('simrs.incremental_enabled', true)) {
+            return 0;
+        }
+
+        return ($this->incremental ?? app(IncrementalCacheService::class))->moduleRevision('dashboard');
     }
 }

@@ -8,6 +8,11 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+Schedule::command('cache:sync-incremental')
+    ->everyTenMinutes()
+    ->withoutOverlapping(9)
+    ->onOneServer();
+
 Schedule::command('simrs:warm-dashboard')
     ->everyFiveMinutes()
     ->withoutOverlapping(10)

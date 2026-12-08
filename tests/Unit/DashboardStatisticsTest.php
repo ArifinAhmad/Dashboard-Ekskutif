@@ -31,7 +31,7 @@ class DashboardStatisticsTest extends TestCase
                 if (str_contains($query, 'DATE_FORMAT(r.tgl_registrasi')) {
                     return collect([(object) ['bucket' => '2026-11', 'ralan' => 120, 'igd' => 24]]);
                 }
-                if (str_contains($query, 'DATE_FORMAT(ki.tgl_masuk')) {
+                if (str_contains($query, 'DATE_FORMAT(x.tanggal')) {
                     return collect([(object) ['bucket' => '2026-11', 'ranap' => 18]]);
                 }
                 if (str_contains($query, 'referensi_mobilejkn_bpjs_taskid')) {
@@ -86,7 +86,7 @@ class DashboardStatisticsTest extends TestCase
         $this->assertCount(8, $result['mjkn']['taskIds']);
         $this->assertCount(2, $result['mjkn']['byPoli']);
         $this->assertSame(5, $result['summary']['ralan_today']);
-        $this->assertTrue(collect($queries)->contains(fn (string $query) => str_contains($query, 'NOT EXISTS')));
+        $this->assertTrue(collect($queries)->contains(fn (string $query) => str_contains($query, 'MIN(ki.tgl_masuk)')));
         $this->assertTrue(collect($queries)->filter(fn (string $query) => str_contains($query, 'kamar_inap'))->every(fn (string $query) => str_contains($query, "stts_pulang <> 'Pindah Kamar'")));
         $this->assertTrue(collect($queries)->filter(fn (string $query) => str_contains($query, 'reg_periksa'))->every(fn (string $query) => str_contains($query, "stts <> 'Batal'")));
         $this->assertTrue(collect($queries)->contains(fn (string $query) => str_contains($query, 'SUM(r.kd_poli <> ?) AS ralan')));
@@ -109,7 +109,7 @@ class DashboardStatisticsTest extends TestCase
                 if (str_contains($query, 'DATE_FORMAT(r.tgl_registrasi')) {
                     return collect([(object) ['bucket' => '2026-11-02', 'ralan' => 7, 'igd' => 2]]);
                 }
-                if (str_contains($query, 'DATE_FORMAT(ki.tgl_masuk')) {
+                if (str_contains($query, 'DATE_FORMAT(x.tanggal')) {
                     return collect([(object) ['bucket' => '2026-11-02', 'ranap' => 1]]);
                 }
                 if (str_contains($query, 'referensi_mobilejkn_bpjs_taskid')) {
@@ -148,5 +148,52 @@ class DashboardStatisticsTest extends TestCase
         $this->assertSame(3, $result['summary']['mjkn_checkin_total']);
         $this->assertSame(7, $result['summary']['ralan_selected']);
         $this->assertSame(5, $result['summary']['ralan_previous_selected']);
+    }
+
+    public function test_monthly_weeks_groups_month_into_week_1_to_5_and_skips_taskid_when_disabled(): void
+    {
+        config(['simrs.cache_store' => 'array']);
+        Cache::store('array')->flush();
+
+        $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('select')->times(6)->andReturnUsing(function (string $query): Collection {
+                if (str_contains($query, 'satu_sehat_encounter')) {
+                    return collect([
+                        (object) ['bucket' => '2026-11-02', 'unit' => 'Poli Umum', 'instalasi' => 'Rawat Jalan', 'total_kunjungan' => 10, 'terkirim' => 8],
+                        (object) ['bucket' => '2026-11-10', 'unit' => 'Poli Umum', 'instalasi' => 'Rawat Jalan', 'total_kunjungan' => 12, 'terkirim' => 9],
+                    ]);
+                }
+                if (str_contains($query, 'DATE_FORMAT(r.tgl_registrasi')) {
+                    return collect([
+                        (object) ['bucket' => '2026-11-02', 'ralan' => 10, 'igd' => 2],
+                        (object) ['bucket' => '2026-11-05', 'ralan' => 5, 'igd' => 1],
+                        (object) ['bucket' => '2026-11-10', 'ralan' => 12, 'igd' => 3],
+                    ]);
+                }
+                if (str_contains($query, 'DATE_FORMAT(x.tanggal')) {
+                    return collect([(object) ['bucket' => '2026-11-02', 'ranap' => 4]]);
+                }
+                if (str_contains($query, 'referensi_mobilejkn_bpjs')) {
+                    return collect([]);
+                }
+                if (str_contains($query, 'ralan_today')) {
+                    return collect([(object) ['ralan_selected' => 27, 'igd_selected' => 6]]);
+                }
+
+                return collect([(object) ['ranap_selected' => 4]]);
+            });
+        });
+
+        $result = app(DashboardService::class)->statistics(CarbonImmutable::parse('2026-11-30'), 'monthly_weeks', 2026, 11, null, null, false);
+
+        $this->assertCount(5, $result['series']);
+        $this->assertStringStartsWith('Minggu 1', $result['series'][0]['label']);
+        $this->assertStringStartsWith('Minggu 2', $result['series'][1]['label']);
+        $this->assertStringStartsWith('Minggu 3', $result['series'][2]['label']);
+        $this->assertStringStartsWith('Minggu 4', $result['series'][3]['label']);
+        $this->assertStringStartsWith('Minggu 5', $result['series'][4]['label']);
+        $this->assertSame(15, $result['series'][0]['ralan']);
+        $this->assertSame(4, $result['series'][0]['ranap']);
+        $this->assertSame(12, $result['series'][1]['ralan']);
     }
 }

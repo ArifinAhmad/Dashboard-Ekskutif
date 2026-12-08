@@ -4,84 +4,104 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ReportFilterRequest;
 use App\Services\AuditService;
+use App\Services\IncrementalCacheService;
 use App\Services\Simrs\ReportManager;
+use App\Services\Simrs\SimrsCache;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class SupportDashboardController extends Controller
 {
-    public function __invoke(ReportFilterRequest $request, ReportManager $reports, AuditService $audit): View
+    public function __invoke(ReportFilterRequest $request, ReportManager $reports, AuditService $audit, SimrsCache $cache, IncrementalCacheService $incremental): View
     {
         $user = $request->user();
-        abort_unless($user->hasPermission('pharmacy.view') || $user->hasPermission('service.view'), 403);
+        $canPharmacy = $user->hasPermission('pharmacy.view');
+        $canService = $user->hasPermission('service.view');
+        abort_unless($canPharmacy || $canService, 403);
         $today = now()->toDateString();
         $from = CarbonImmutable::parse($request->validated('from', now()->subDays(29)->toDateString()));
         $to = CarbonImmutable::parse($request->validated('to', $today));
         abort_if($from->diffInDays($to) > config('simrs.date_range_max_days'), 422, 'Rentang tanggal terlalu besar.');
 
-        $catalog = collect(config('reports.farmasi.reports', []))->keys()
-            ->map(fn (string $report) => ['module' => 'farmasi', 'report' => $report, 'permission' => 'pharmacy.view'])
-            ->merge([
-                ['module' => 'pelayanan', 'report' => 'laboratorium', 'permission' => 'service.view'],
-            ])->filter(fn ($item) => $user->hasPermission($item['permission']))->map(function (array $item) use ($reports, $from, $to) {
-                $config = config("reports.{$item['module']}.reports.{$item['report']}");
-                try {
-                    $result = $reports->get($item['module'], $item['report'], $from, $to);
-                    $summaryFormats = $result['summary_formats'] ?? [];
-                    $summary = collect($result['summary'] ?? [])->map(fn ($value, $label) => [
-                        'label' => $label,
-                        'value' => (float) $value,
-                        'format' => $summaryFormats[$label] ?? (str_contains(mb_strtolower((string) $label), 'nilai') || str_contains(mb_strtolower((string) $label), 'penerimaan') ? 'currency' : 'number'),
-                    ])->values();
-                    $highlight = collect($result['sections'] ?? [])->first();
-                    $formatted = $this->formatCardHighlight($item['report'], $highlight, $config['label']);
+        $rev = ($canPharmacy ? $incremental->moduleRevision('farmasi') : 0) + ($canService ? $incremental->moduleRevision('pelayanan') : 0);
+        $cacheKey = implode(':', [
+            'simrs', 'support-overview', 'v2', "rev-{$rev}",
+            'p'.(int) $canPharmacy, 's'.(int) $canService,
+            $from->toDateString(), $to->toDateString(),
+        ]);
 
-                    return [
-                        ...$item,
-                        'label' => $config['label'],
-                        'cardKind' => $formatted['cardKind'],
-                        'href' => route('reports.show', [$item['module'], $item['report'], 'from' => $from->toDateString(), 'to' => $to->toDateString()]),
-                        'summary' => $summary,
-                        'topRows' => $formatted['topRows'],
-                        'chartTitle' => $formatted['chartTitle'],
-                        'chartFormat' => $formatted['chartFormat'],
-                        'valueLabel' => $formatted['valueLabel'],
-                        'available' => true,
-                    ];
-                } catch (\Throwable) {
-                    return [
-                        ...$item,
-                        'label' => $config['label'],
-                        'cardKind' => 'default',
-                        'href' => route('reports.show', [$item['module'], $item['report']]),
-                        'summary' => [],
-                        'topRows' => [],
-                        'chartTitle' => $config['label'],
-                        'chartFormat' => 'number',
-                        'valueLabel' => 'Jumlah',
-                        'available' => false,
-                    ];
-                }
-            })->values();
+        $payload = $cache->remember($cacheKey, (int) config('simrs.cache_ttl', 600), function () use ($canPharmacy, $canService, $from, $reports, $to): array {
+            $catalog = collect(config('reports.farmasi.reports', []))->keys()
+                ->map(fn (string $report) => ['module' => 'farmasi', 'report' => $report, 'allowed' => $canPharmacy])
+                ->merge([
+                    ['module' => 'pelayanan', 'report' => 'laboratorium', 'allowed' => $canService],
+                ])->filter(fn (array $item) => $item['allowed'])->map(function (array $item) use ($reports, $from, $to) {
+                    $config = config("reports.{$item['module']}.reports.{$item['report']}");
+                    try {
+                        $result = $reports->get($item['module'], $item['report'], $from, $to);
+                        $summaryFormats = $result['summary_formats'] ?? [];
+                        $summary = collect($result['summary'] ?? [])->map(fn ($value, $label) => [
+                            'label' => $label,
+                            'value' => (float) $value,
+                            'format' => $summaryFormats[$label] ?? (str_contains(mb_strtolower((string) $label), 'nilai') || str_contains(mb_strtolower((string) $label), 'penerimaan') ? 'currency' : 'number'),
+                        ])->values()->all();
+                        $highlight = collect($result['sections'] ?? [])->first();
+                        $formatted = $this->formatCardHighlight($item['report'], $highlight, $config['label']);
 
-        $medicineCard = $catalog->firstWhere('report', 'pemberian-obat');
-        $topMedicines = collect($medicineCard['topRows'] ?? [])->map(fn ($row) => [
-            'label' => $row['label'],
-            'subtitle' => $row['subtitle'] ?? '',
-            'satuan' => $row['satuan'] ?? '',
-            'value' => (float) $row['value'],
-            'secondaryValue' => $row['secondaryValue'] ?? null,
-            'secondaryFormat' => $row['secondaryFormat'] ?? null,
-        ])->values();
+                        return [
+                            'module' => $item['module'],
+                            'report' => $item['report'],
+                            'label' => $config['label'],
+                            'cardKind' => $formatted['cardKind'],
+                            'href' => route('reports.show', [$item['module'], $item['report'], 'from' => $from->toDateString(), 'to' => $to->toDateString()]),
+                            'summary' => $summary,
+                            'topRows' => $formatted['topRows']->all(),
+                            'chartTitle' => $formatted['chartTitle'],
+                            'chartFormat' => $formatted['chartFormat'],
+                            'valueLabel' => $formatted['valueLabel'],
+                            'available' => true,
+                        ];
+                    } catch (\Throwable) {
+                        return [
+                            'module' => $item['module'],
+                            'report' => $item['report'],
+                            'label' => $config['label'],
+                            'cardKind' => 'default',
+                            'href' => route('reports.show', [$item['module'], $item['report']]),
+                            'summary' => [],
+                            'topRows' => [],
+                            'chartTitle' => $config['label'],
+                            'chartFormat' => 'number',
+                            'valueLabel' => 'Jumlah',
+                            'available' => false,
+                        ];
+                    }
+                })->values();
+
+            $medicineCard = $catalog->firstWhere('report', 'pemberian-obat');
+            $topMedicines = collect($medicineCard['topRows'] ?? [])->map(fn ($row) => [
+                'label' => $row['label'],
+                'subtitle' => $row['subtitle'] ?? '',
+                'satuan' => $row['satuan'] ?? '',
+                'value' => (float) $row['value'],
+                'secondaryValue' => $row['secondaryValue'] ?? null,
+                'secondaryFormat' => $row['secondaryFormat'] ?? null,
+            ])->values()->all();
+
+            return [
+                'cards' => $catalog->all(),
+                'topMedicines' => $topMedicines,
+            ];
+        });
 
         $audit->record($request, 'support.dashboard.view', 'support', ['from' => $from->toDateString(), 'to' => $to->toDateString()]);
 
         return view('support.dashboard', ['supportInitialState' => [
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
-            'cards' => $catalog,
-            'topMedicines' => $topMedicines,
+            'cards' => $payload['cards'],
+            'topMedicines' => $payload['topMedicines'],
             'showUrl' => route('support.dashboard'),
         ]]);
     }
