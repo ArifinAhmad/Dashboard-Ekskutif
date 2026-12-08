@@ -5,7 +5,7 @@
     $chartOnly = ($reportConfig['presentation'] ?? 'table') === 'chart';
     $serviceChartReport = $module === 'pelayanan' && in_array($report, ['rawat-jalan', 'rawat-inap', 'igd'], true);
     $administrativeVueReport = in_array($module, ['kasir', 'keuangan'], true) && in_array($report, ['pembayaran-cara-bayar', 'pendapatan-cara-bayar', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
-    $supportVueReport = ($module === 'pelayanan' && in_array($report, ['laboratorium', 'radiologi'], true)) || in_array($module, ['farmasi', 'nonmedis', 'dapur'], true);
+    $supportVueReport = ($module === 'pelayanan' && in_array($report, ['laboratorium', 'radiologi'], true)) || in_array($module, ['farmasi', 'nonmedis', 'dapur', 'mutu'], true);
 @endphp
 @if($serviceChartReport)
 <div data-service-report-vue-root><div class="vue-mount-fallback"><strong>Memuat visualisasi pelayanan...</strong><span>Jika tampilan tidak muncul, muat ulang halaman.</span></div></div>

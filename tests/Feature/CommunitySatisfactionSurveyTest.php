@@ -66,24 +66,17 @@ class CommunitySatisfactionSurveyTest extends TestCase
         $this->actingAs($this->qualityManager())
             ->get('/indikator-mutu/survei-kepuasan?year=2026')
             ->assertOk()
-            ->assertSee('Survei Kepuasan Masyarakat (IKM)')
-            ->assertSeeInOrder(['1. Tahun', '2. Periode', '3. Capaian (100)', '4. Capaian (Skala 4)', '5. Jumlah Responden', 'Simpan Survei'])
-            ->assertSee('Triwulan I')
-            ->assertSee('Triwulan IV')
-            ->assertSee('data-ikm-scale', false)
-            ->assertSee('readonly', false);
+            ->assertSee('data-quality-management-vue-root', false)
+            ->assertSee('"surveyType":"ikm"', false);
     }
 
     public function test_saved_ikm_is_listed_in_table_with_modal_edit_actions(): void
     {
         $survey = CommunitySatisfactionSurvey::query()->create(['year' => 2026, 'quarter' => 2, 'achievement_100' => 88, 'respondents' => 120]);
         $this->actingAs($this->qualityManager())->get('/indikator-mutu/survei-kepuasan?year=2026')
-            ->assertOk()->assertSee('quality-data-table', false)
-            ->assertSeeInOrder(['Tahun', 'Periode', 'Capaian (100)', 'Skala 4', 'Responden', 'Aksi'])
-            ->assertSee('data-modal-open="edit-ikm-'.$survey->id.'"', false)
-            ->assertSee('Edit')->assertSee('Hapus');
+            ->assertOk()->assertSee('"id":'.$survey->id, false)->assertSee('"deleteUrl":', false);
         $this->actingAs($this->qualityManager())->get('/indikator-mutu/survei-kepuasan?year=2026')
-            ->assertSee('data-modal-open="create-ikm"', false)->assertSee('Tambah Data');
+            ->assertSee('data-quality-management-initial-state', false)->assertSee('"storeUrl":', false);
     }
 
     public function test_survey_is_visible_on_dashboard_for_selected_year(): void

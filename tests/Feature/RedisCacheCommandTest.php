@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\Simrs\DashboardService;
+use App\Services\Simrs\ReportManager;
 use Carbon\CarbonImmutable;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -27,6 +28,16 @@ class RedisCacheCommandTest extends TestCase
 
         $this->artisan('simrs:warm-dashboard --date=2026-11-24')
             ->expectsOutputToContain('Cache dashboard umum, finansial, dan statistik 2026-11-24 siap.')
+            ->assertSuccessful();
+    }
+
+    public function test_report_warmer_populates_configured_reports(): void
+    {
+        $this->mock(ReportManager::class, fn (MockInterface $mock) => $mock->shouldReceive('get')->twice()->andReturn([]));
+
+        $this->artisan('simrs:warm-reports --from=2026-11-01 --to=2026-11-30 --reports=pelayanan:rawat-jalan,pelayanan:radiologi')
+            ->expectsOutputToContain('READY pelayanan/rawat-jalan')
+            ->expectsOutputToContain('READY pelayanan/radiologi')
             ->assertSuccessful();
     }
 }

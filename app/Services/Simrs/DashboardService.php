@@ -3,11 +3,15 @@
 namespace App\Services\Simrs;
 
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Cache;
 
 class DashboardService
 {
-    public function __construct(private ReadOnlySimrs $simrs) {}
+    private GeographyNormalizer $geography;
+
+    public function __construct(private ReadOnlySimrs $simrs, private SimrsCache $cache, ?GeographyNormalizer $geography = null)
+    {
+        $this->geography = $geography ?? new GeographyNormalizer;
+    }
 
     public function get(CarbonImmutable $from, CarbonImmutable $to, bool $includeFinancial = false, bool $includePatientIdentity = false): array
     {
@@ -15,7 +19,7 @@ class DashboardService
         $periodDays = $from->diffInDays($to) + 1;
         $previousFrom = $from->subDays($periodDays);
 
-        return Cache::store(config('simrs.cache_store'))->remember($this->cacheKey($from, $to, $includeFinancial, $includePatientIdentity), config('simrs.cache_ttl'), function () use ($dates, $from, $includeFinancial, $includePatientIdentity, $previousFrom, $to) {
+        return $this->cache->remember($this->cacheKey($from, $to, $includeFinancial, $includePatientIdentity), config('simrs.cache_ttl'), function () use ($dates, $from, $includeFinancial, $includePatientIdentity, $previousFrom, $to) {
             $registration = $this->simrs->select(<<<'SQL'
                 SELECT COUNT(*) AS total,
                     SUM(kd_poli = ?) AS igd,
@@ -88,7 +92,7 @@ class DashboardService
                 GROUP BY p.jk ORDER BY total DESC LIMIT 10
             SQL, $dates);
 
-            $geographies = $this->simrs->select(<<<'SQL'
+            $geographies = $this->geography->aggregate($this->simrs->select(<<<'SQL'
                 SELECT COALESCE(NULLIF(TRIM(k.nm_kab), ''), 'Tidak diketahui') AS label,
                     COUNT(DISTINCT r.no_rkm_medis) AS total
                 FROM reg_periksa r
@@ -96,10 +100,10 @@ class DashboardService
                 LEFT JOIN kabupaten k ON k.kd_kab = p.kd_kab
                 WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ?
                 GROUP BY k.kd_kab, k.nm_kab
-                ORDER BY total DESC LIMIT 10
-            SQL, $dates);
+                ORDER BY total DESC
+            SQL, $dates));
 
-            $districtPatients = $this->simrs->select(<<<'SQL'
+            $districtPatients = $this->geography->aggregate($this->simrs->select(<<<'SQL'
                 SELECT CASE
                     WHEN UPPER(TRIM(pr.nm_prop)) IN ('NUSA TENGGARA BARAT', 'NUSATENGGARA BARAT', 'NTB')
                         THEN COALESCE(NULLIF(TRIM(k.nm_kab), ''), 'NTB - Kabupaten Tidak Diketahui')
@@ -112,8 +116,8 @@ class DashboardService
                 LEFT JOIN propinsi pr ON pr.kd_prop = p.kd_prop
                 WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ?
                 GROUP BY label
-                ORDER BY total DESC LIMIT 10
-            SQL, $dates);
+                ORDER BY total DESC
+            SQL, $dates));
 
             $educations = $this->simrs->select(<<<'SQL'
                 SELECT CASE WHEN p.pnd IS NULL OR TRIM(p.pnd) IN ('', '-') THEN 'Tidak diketahui' ELSE p.pnd END AS label,
@@ -237,7 +241,7 @@ class DashboardService
         $igdCode = config('simrs.igd_code');
         $cacheKey = "simrs:dashboard:statistics:v2:{$period}:{$from->toDateString()}:{$to->toDateString()}:{$asOf->toDateString()}:igd-{$igdCode}";
 
-        return Cache::store(config('simrs.cache_store'))->remember($cacheKey, config('simrs.cache_ttl'), function () use ($asOf, $bucketFormat, $from, $igdCode, $labels, $period, $selectedMonth, $selectedYear, $to) {
+        return $this->cache->remember($cacheKey, config('simrs.cache_ttl'), function () use ($asOf, $bucketFormat, $from, $igdCode, $labels, $period, $selectedMonth, $selectedYear, $to) {
             $registrationSeries = $this->simrs->select("SELECT DATE_FORMAT(r.tgl_registrasi, ?) AS bucket,
                     SUM(r.kd_poli <> ?) AS ralan,
                     SUM(r.kd_poli = ?) AS igd
@@ -436,6 +440,6 @@ class DashboardService
 
     private function cacheKey(CarbonImmutable $from, CarbonImmutable $to, bool $includeFinancial, bool $includePatientIdentity): string
     {
-        return 'simrs:dashboard:v9:'.$from->toDateString().':'.$to->toDateString().':financial-'.(int) $includeFinancial.':patients-'.(int) $includePatientIdentity;
+        return 'simrs:dashboard:v10:'.$from->toDateString().':'.$to->toDateString().':financial-'.(int) $includeFinancial.':patients-'.(int) $includePatientIdentity;
     }
 }

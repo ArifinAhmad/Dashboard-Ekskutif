@@ -34,6 +34,17 @@ class FrontendContext
                 ])->values();
             })->values();
 
+            if ($groupKey === 'penunjang' && ($user->hasPermission('pharmacy.view') || $user->hasPermission('service.view'))) {
+                $items->prepend([
+                    'label' => 'Dashboard Penunjang',
+                    'module' => 'support',
+                    'moduleLabel' => 'Penunjang',
+                    'href' => route('support.dashboard'),
+                    'active' => $request->routeIs('support.dashboard'),
+                    'badge' => null,
+                ]);
+            }
+
             return [
                 'key' => $groupKey,
                 'label' => $group['label'],

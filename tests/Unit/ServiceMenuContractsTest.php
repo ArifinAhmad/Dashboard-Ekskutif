@@ -25,10 +25,12 @@ class ServiceMenuContractsTest extends TestCase
 
     public function test_inpatient_contains_entry_and_discharge_legacy_sections(): void
     {
-        $report = $this->reportWithQueries(18)->get('rawat-inap', $this->date(), $this->date());
+        $report = $this->reportWithQueries(22)->get('rawat-inap', $this->date(), $this->date());
         $titles = collect($report['sections'])->pluck('title');
 
-        $this->assertCount(26, $titles);
+        $this->assertCount(30, $titles);
+        $this->assertContains('Kelompok Umur Pasien Rawat Inap', $titles);
+        $this->assertContains('Geografis Pasien Rawat Inap', $titles);
         $this->assertSame('Ketersediaan Tempat Tidur Per Bangsal', $titles->first());
         $this->assertSame('Ketersediaan Tempat Tidur Per Kelas', $titles->get(1));
         $this->assertCount(12, $titles->filter(fn ($title) => str_starts_with($title, 'Tanggal Masuk')));

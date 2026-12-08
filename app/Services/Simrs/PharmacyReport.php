@@ -35,6 +35,8 @@ class PharmacyReport
         $rows = $this->simrs->select(<<<'SQL'
             SELECT b.kode_brng, b.nama_brng, b.dasar AS harga, s.satuan,
                 j.nama AS jenis, k.nama AS kategori, g.nama AS golongan,
+                LOWER(TRIM(COALESCE(bg.nm_bangsal, 'Tanpa Lokasi'))) AS lokasi_key,
+                MIN(TRIM(COALESCE(bg.nm_bangsal, 'Tanpa Lokasi'))) AS lokasi,
                 COALESCE(SUM(st.stok), 0) AS stok,
                 COALESCE(SUM(st.stok), 0) * b.dasar AS nilai_aset
             FROM databarang b
@@ -44,16 +46,19 @@ class PharmacyReport
             INNER JOIN kodesatuan s ON b.kode_sat = s.kode_sat
             LEFT JOIN gudangbarang st ON st.kode_brng = b.kode_brng
                 AND st.no_batch = '' AND st.no_faktur = ''
+            LEFT JOIN bangsal bg ON bg.kd_bangsal = st.kd_bangsal AND bg.status = '1' AND bg.kd_bangsal <> '-'
             WHERE b.status = '1'
-            GROUP BY b.kode_brng, b.nama_brng, b.dasar, s.satuan, j.nama, k.nama, g.nama
-            ORDER BY stok DESC, b.kode_brng ASC
+                AND (st.kd_bangsal IS NULL OR bg.kd_bangsal IS NOT NULL)
+            GROUP BY b.kode_brng, b.nama_brng, b.dasar, s.satuan, j.nama, k.nama, g.nama, LOWER(TRIM(COALESCE(bg.nm_bangsal, 'Tanpa Lokasi')))
+            HAVING stok <> 0
+            ORDER BY lokasi, stok DESC, b.kode_brng ASC
         SQL);
 
         return [
-            'summary' => ['Jumlah item' => $rows->count(), 'Total nilai aset' => $rows->sum('nilai_aset')],
+            'summary' => ['Jumlah item-lokasi' => $rows->count(), 'Jumlah lokasi' => $rows->pluck('lokasi_key')->unique()->count(), 'Total stok' => $rows->sum('stok'), 'Total nilai aset' => $rows->sum('nilai_aset')],
             'sections' => [[
-                'title' => 'Sisa stok dan nilai aset',
-                'columns' => ['kode_brng' => 'Kode', 'nama_brng' => 'Nama Barang', 'jenis' => 'Jenis', 'kategori' => 'Kategori', 'golongan' => 'Golongan', 'satuan' => 'Satuan', 'harga' => 'Harga Dasar', 'stok' => 'Stok', 'nilai_aset' => 'Nilai Aset'],
+                'title' => 'Sisa stok dan nilai aset per lokasi/depo',
+                'columns' => ['lokasi' => 'Lokasi / Depo', 'kode_brng' => 'Kode', 'nama_brng' => 'Nama Barang', 'jenis' => 'Jenis', 'kategori' => 'Kategori', 'golongan' => 'Golongan', 'satuan' => 'Satuan', 'harga' => 'Harga Dasar', 'stok' => 'Stok', 'nilai_aset' => 'Nilai Aset'],
                 'formats' => ['harga' => 'currency', 'stok' => 'number', 'nilai_aset' => 'currency'],
                 'rows' => $rows,
             ]],
@@ -64,14 +69,18 @@ class PharmacyReport
     {
         $rows = $this->simrs->select(<<<'SQL'
             SELECT b.kode_brng, b.nama_brng, s.satuan, j.nama AS jenis,
-                b.stokminimal AS minimal, COALESCE(SUM(st.stok), 0) AS saat_ini
+                b.stokminimal AS minimal, COALESCE(st.stok, 0) AS saat_ini,
+                st.lokasi
             FROM databarang b
             INNER JOIN kodesatuan s ON b.kode_sat = s.kode_sat
             INNER JOIN jenis j ON b.kdjns = j.kdjns
-            LEFT JOIN gudangbarang st ON st.kode_brng = b.kode_brng
-                AND st.no_batch = '' AND st.no_faktur = ''
+            LEFT JOIN (SELECT gb.kode_brng, SUM(gb.stok) AS stok,
+                GROUP_CONCAT(DISTINCT CASE WHEN gb.stok > 0 THEN bg.nm_bangsal END ORDER BY bg.nm_bangsal SEPARATOR ', ') AS lokasi
+                FROM gudangbarang gb INNER JOIN bangsal bg ON bg.kd_bangsal=gb.kd_bangsal
+                WHERE bg.status='1' AND bg.kd_bangsal<>'-' AND gb.no_batch='' AND gb.no_faktur=''
+                GROUP BY gb.kode_brng) st ON st.kode_brng=b.kode_brng
             WHERE b.status = '1'
-            GROUP BY b.kode_brng, b.nama_brng, s.satuan, j.nama, b.stokminimal
+            GROUP BY b.kode_brng, b.nama_brng, s.satuan, j.nama, b.stokminimal, st.stok, st.lokasi
             HAVING saat_ini <= minimal
             ORDER BY b.nama_brng
         SQL);
@@ -80,7 +89,7 @@ class PharmacyReport
             'summary' => ['Item perlu perhatian' => $rows->count()],
             'sections' => [[
                 'title' => 'Defecta / darurat stok',
-                'columns' => ['kode_brng' => 'Kode', 'nama_brng' => 'Nama Barang', 'satuan' => 'Satuan', 'jenis' => 'Jenis', 'minimal' => 'Minimal', 'saat_ini' => 'Saat Ini'],
+                'columns' => ['kode_brng' => 'Kode', 'nama_brng' => 'Nama Barang', 'satuan' => 'Satuan', 'jenis' => 'Jenis', 'minimal' => 'Minimal', 'saat_ini' => 'Saat Ini', 'lokasi' => 'Lokasi Tersedia'],
                 'formats' => ['minimal' => 'number', 'saat_ini' => 'number'],
                 'rows' => $rows,
             ]],
@@ -92,20 +101,25 @@ class PharmacyReport
         $end = $from->addMonths(3)->toDateString();
         $rows = $this->simrs->select(<<<'SQL'
             SELECT b.no_batch, b.kode_brng, d.nama_brng, s.satuan, b.tgl_beli,
-                b.tgl_kadaluarsa, b.asal, b.no_faktur, b.dasar, b.jumlahbeli, b.sisa
+                b.tgl_kadaluarsa, DATEDIFF(b.tgl_kadaluarsa, ?) AS sisa_hari,
+                b.asal, b.no_faktur, b.dasar, b.jumlahbeli, b.sisa,
+                GROUP_CONCAT(DISTINCT bg.nm_bangsal ORDER BY bg.nm_bangsal SEPARATOR ', ') AS lokasi
             FROM data_batch b
             INNER JOIN databarang d ON b.kode_brng = d.kode_brng
             INNER JOIN kodesatuan s ON d.kode_sat = s.kode_sat
+            LEFT JOIN gudangbarang gb ON gb.kode_brng=b.kode_brng AND gb.no_batch=b.no_batch AND gb.no_faktur=b.no_faktur AND gb.stok>0
+            LEFT JOIN bangsal bg ON bg.kd_bangsal=gb.kd_bangsal AND bg.status='1'
             WHERE b.tgl_kadaluarsa BETWEEN ? AND ?
+            GROUP BY b.no_batch, b.kode_brng, d.nama_brng, s.satuan, b.tgl_beli, b.tgl_kadaluarsa, b.asal, b.no_faktur, b.dasar, b.jumlahbeli, b.sisa
             ORDER BY b.tgl_kadaluarsa
-        SQL, [$from->toDateString(), $end]);
+        SQL, [$from->toDateString(), $from->toDateString(), $end]);
 
         return [
             'summary' => ['Batch akan kedaluwarsa' => $rows->count(), 'Sisa kuantitas' => $rows->sum('sisa')],
             'sections' => [[
                 'title' => 'Kedaluwarsa tiga bulan ke depan',
-                'columns' => ['no_batch' => 'No. Batch', 'kode_brng' => 'Kode', 'nama_brng' => 'Nama Barang', 'satuan' => 'Satuan', 'tgl_beli' => 'Tgl Datang', 'tgl_kadaluarsa' => 'Kedaluwarsa', 'asal' => 'Asal', 'no_faktur' => 'No. Faktur', 'dasar' => 'Harga Dasar', 'jumlahbeli' => 'Jumlah Beli', 'sisa' => 'Sisa'],
-                'formats' => ['dasar' => 'currency', 'jumlahbeli' => 'number', 'sisa' => 'number'],
+                'columns' => ['no_batch' => 'No. Batch', 'kode_brng' => 'Kode', 'nama_brng' => 'Nama Barang', 'lokasi' => 'Lokasi / Depo', 'satuan' => 'Satuan', 'tgl_beli' => 'Tgl Datang', 'tgl_kadaluarsa' => 'Kedaluwarsa', 'sisa_hari' => 'Sisa Hari', 'asal' => 'Asal', 'no_faktur' => 'No. Faktur', 'dasar' => 'Harga Dasar', 'jumlahbeli' => 'Jumlah Beli', 'sisa' => 'Sisa'],
+                'formats' => ['dasar' => 'currency', 'jumlahbeli' => 'number', 'sisa' => 'number', 'sisa_hari' => 'number'],
                 'rows' => $rows,
             ]],
         ];
@@ -141,14 +155,13 @@ class PharmacyReport
         $join = $isClinic ? 'INNER JOIN poliklinik x ON x.kd_poli = r.kd_poli' : 'INNER JOIN dokter x ON x.kd_dokter = r.kd_dokter';
         $key = $isClinic ? 'x.kd_poli' : 'x.kd_dokter';
         $label = $isClinic ? 'x.nm_poli' : 'x.nm_dokter';
-        $statusSelect = $isClinic ? "SUM(d.status = 'Ralan') AS ralan, SUM(d.status <> 'Ralan' OR d.status IS NULL) AS ranap_lain" : "SUM(d.status = 'Ralan') AS ralan, SUM(d.status = 'Ranap') AS ranap";
-        $measure = fn (string $condition) => "SUM(CASE WHEN {$condition} THEN d.jml ELSE 0 END) AS jumlah_{$condition}, SUM(CASE WHEN {$condition} THEN d.total - d.embalase - d.tuslah ELSE 0 END) AS biaya_{$condition}, SUM(CASE WHEN {$condition} THEN d.embalase ELSE 0 END) AS embalase_{$condition}, SUM(CASE WHEN {$condition} THEN d.tuslah ELSE 0 END) AS tuslah_{$condition}, SUM(CASE WHEN {$condition} THEN d.total ELSE 0 END) AS total_{$condition}";
-        $rows = $this->simrs->select("SELECT {$key} AS kode, {$label} AS unit, b.kode_brng, b.nama_brng, SUM(d.jml) AS jumlah, SUM(d.total - d.embalase - d.tuslah) AS biaya_obat, SUM(d.embalase) AS embalase, SUM(d.tuslah) AS tuslah, SUM(d.total) AS total, {$measure("d.status = 'Ralan'")}, {$measure("d.status = 'Ranap'")}, {$statusSelect} FROM detail_pemberian_obat d INNER JOIN reg_periksa r ON r.no_rawat = d.no_rawat {$join} INNER JOIN databarang b ON b.kode_brng = d.kode_brng WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ? GROUP BY {$key}, {$label}, b.kode_brng, b.nama_brng ORDER BY unit, b.nama_brng", [$from->toDateString(), $to->addDay()->toDateString()]);
-        $all = $isClinic ? $rows->filter(fn ($row) => (int) $row->ralan > 0)->map(fn ($row) => $this->medicineRow($row, 'ralan'))->values() : $rows->map(fn ($row) => $this->medicineRow($row, 'total'))->values();
+        $statusFilter = $isClinic ? "AND d.status = 'Ralan'" : '';
+        $rows = $this->simrs->select("SELECT {$key} AS kode, {$label} AS unit, b.kode_brng, b.nama_brng, d.status, SUM(d.jml) AS jumlah, SUM(d.total - COALESCE(d.embalase, 0) - COALESCE(d.tuslah, 0)) AS biaya_obat, SUM(COALESCE(d.embalase, 0)) AS embalase, SUM(COALESCE(d.tuslah, 0)) AS tuslah, SUM(d.total) AS total FROM detail_pemberian_obat d INNER JOIN reg_periksa r ON r.no_rawat = d.no_rawat {$join} INNER JOIN databarang b ON b.kode_brng = d.kode_brng WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ? {$statusFilter} GROUP BY {$key}, {$label}, b.kode_brng, b.nama_brng, d.status ORDER BY unit, b.nama_brng", [$from->toDateString(), $to->addDay()->toDateString()]);
+        $all = $this->combineMedicineRows($rows);
         $datasets = $isClinic ? ['Obat per poliklinik' => $all] : [
             'Obat per dokter - Semua' => $all,
-            'Obat per dokter - Rawat Jalan' => $rows->filter(fn ($row) => (int) $row->ralan > 0)->map(fn ($row) => $this->medicineRow($row, 'ralan'))->values(),
-            'Obat per dokter - Rawat Inap' => $rows->filter(fn ($row) => (int) $row->ranap > 0)->map(fn ($row) => $this->medicineRow($row, 'ranap'))->values(),
+            'Obat per dokter - Rawat Jalan' => $this->combineMedicineRows($rows->where('status', 'Ralan')),
+            'Obat per dokter - Rawat Inap' => $this->combineMedicineRows($rows->where('status', 'Ranap')),
         ];
         $columns = ['kode' => 'Kode', 'unit' => $isClinic ? 'Poliklinik' : 'Dokter', 'kode_brng' => 'Kode Barang', 'nama_brng' => 'Nama Barang', 'jumlah' => 'Jumlah', 'biaya_obat' => 'Biaya Obat', 'embalase' => 'Embalase', 'tuslah' => 'Tuslah', 'total' => 'Total'];
         $formats = ['jumlah' => 'number', 'biaya_obat' => 'currency', 'embalase' => 'currency', 'tuslah' => 'currency', 'total' => 'currency'];
@@ -157,18 +170,23 @@ class PharmacyReport
         return ['summary' => ['Jumlah item-unit' => $all->count(), 'Total' => $all->sum('total')], 'sections' => $sections];
     }
 
-    private function medicineRow(object $row, string $quantityKey): object
+    private function combineMedicineRows($rows)
     {
-        if ($quantityKey === 'total') {
-            return $row;
-        }
-        $source = $quantityKey === 'ralan' ? 'd_status___ralan' : 'd_status___ranap';
-        $suffix = $quantityKey === 'ralan' ? 'd_status___ralan' : 'd_status___ranap';
-        foreach (['jumlah', 'biaya_obat', 'embalase', 'tuslah', 'total'] as $key) {
-            $row->{$key} = (float) $row->{$key.'_'.$suffix};
-        }
+        return collect($rows)->groupBy(fn ($row) => $row->kode.'|'.$row->kode_brng)->map(function ($items) {
+            $first = $items->first();
 
-        return $row;
+            return (object) [
+                'kode' => $first->kode,
+                'unit' => $first->unit,
+                'kode_brng' => $first->kode_brng,
+                'nama_brng' => $first->nama_brng,
+                'jumlah' => (float) $items->sum('jumlah'),
+                'biaya_obat' => (float) $items->sum('biaya_obat'),
+                'embalase' => (float) $items->sum('embalase'),
+                'tuslah' => (float) $items->sum('tuslah'),
+                'total' => (float) $items->sum('total'),
+            ];
+        })->sortBy(fn ($row) => mb_strtolower($row->unit.'|'.$row->nama_brng))->values();
     }
 
     private function vendors(int $year): array

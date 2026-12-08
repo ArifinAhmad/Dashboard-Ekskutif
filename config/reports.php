@@ -29,26 +29,6 @@ return [
             'vendor-bulanan' => ['label' => 'Penerimaan Vendor Bulanan', 'implemented' => true],
         ],
     ],
-    'nonmedis' => [
-        'label' => 'Inventori Nonmedis',
-        'permission' => 'logistics.view',
-        'reports' => [
-            'sisa-stok' => ['label' => 'Sisa Stok & Nilai Aset', 'implemented' => true],
-            'hibah' => ['label' => 'Hibah', 'implemented' => true],
-            'stok-keluar' => ['label' => 'Stok Keluar', 'implemented' => true],
-            'vendor-bulanan' => ['label' => 'Penerimaan Vendor Bulanan', 'implemented' => true],
-        ],
-    ],
-    'dapur' => [
-        'label' => 'Inventori Dapur',
-        'permission' => 'logistics.view',
-        'reports' => [
-            'sisa-stok' => ['label' => 'Sisa Stok & Nilai Aset', 'implemented' => true],
-            'hibah' => ['label' => 'Hibah', 'implemented' => true],
-            'stok-keluar' => ['label' => 'Stok Keluar', 'implemented' => true],
-            'vendor-bulanan' => ['label' => 'Penerimaan Vendor Bulanan', 'implemented' => true],
-        ],
-    ],
     'mutu' => [
         'label' => 'Kendali Mutu & Biaya',
         'permission' => 'quality.view',

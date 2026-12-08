@@ -92,6 +92,17 @@ class BrandingManagementTest extends TestCase
             ->assertDontSee('E-Eksekutif');
     }
 
+    public function test_branding_page_mounts_vue_with_hospital_payload(): void
+    {
+        $user = $this->userWithRole('super-admin');
+
+        $this->actingAs($user)->get('/administrasi/branding')
+            ->assertOk()
+            ->assertSee('data-admin-branding-vue-root', false)
+            ->assertSee('data-admin-branding-initial-state', false)
+            ->assertSee('"hospital":', false);
+    }
+
     private function userWithRole(string $roleName): User
     {
         $user = User::factory()->create();

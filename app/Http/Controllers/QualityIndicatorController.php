@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\QualityIndicatorRequest;
 use App\Models\NationalQualityIndicator;
 use App\Services\AuditService;
+use App\Services\QualityManagementPresenter;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,7 +13,7 @@ use Illuminate\View\View;
 
 class QualityIndicatorController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, QualityManagementPresenter $presenter): View
     {
         abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
         $validated = $request->validate(['period' => ['nullable', 'date_format:Y-m']]);
@@ -22,7 +23,7 @@ class QualityIndicatorController extends Controller
             ->orderBy('code')
             ->get();
 
-        return view('quality-indicators.index', compact('indicators', 'period'));
+        return view('quality-indicators.index', ['qualityManagementState' => $presenter->indicator($indicators, $period->format('Y-m')) + ['csrf' => csrf_token(), 'errors' => session('errors')?->all() ?? [], 'oldInput' => old(), 'oldRecordId' => old('_record_id')]]);
     }
 
     public function store(QualityIndicatorRequest $request, AuditService $audit): RedirectResponse

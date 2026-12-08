@@ -12,3 +12,8 @@ Schedule::command('simrs:warm-dashboard')
     ->everyFiveMinutes()
     ->withoutOverlapping(10)
     ->onOneServer();
+
+Schedule::command('simrs:warm-reports')
+    ->everyTenMinutes()
+    ->withoutOverlapping(20)
+    ->onOneServer();

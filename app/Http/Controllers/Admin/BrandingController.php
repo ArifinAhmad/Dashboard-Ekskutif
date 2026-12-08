@@ -16,7 +16,10 @@ class BrandingController extends Controller
     {
         abort_unless($request->user()->isSuperAdmin(), 403);
 
-        return view('admin.branding.edit', ['logoUrl' => $branding->logoUrl(), 'hospital' => $branding->hospitalProfile()]);
+        return view('admin.branding.edit', ['brandingInitialState' => [
+            'csrf' => csrf_token(), 'logoUrl' => $branding->logoUrl(), 'hospital' => $branding->hospitalProfile(),
+            'updateUrl' => route('admin.branding.update'), 'errors' => session('errors')?->all() ?? [],
+        ]]);
     }
 
     public function update(UpdateBrandingRequest $request, BrandingService $branding, AuditService $audit): RedirectResponse

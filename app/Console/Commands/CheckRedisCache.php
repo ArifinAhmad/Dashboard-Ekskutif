@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Str;
 
 class CheckRedisCache extends Command
@@ -14,6 +15,11 @@ class CheckRedisCache extends Command
 
     public function handle(): int
     {
+        if (config('database.redis.client') === 'phpredis' && ! extension_loaded('redis')) {
+            $this->components->error('REDIS_CLIENT=phpredis tetapi ekstensi PHP redis tidak terpasang. Gunakan REDIS_CLIENT=predis atau pasang ekstensi phpredis.');
+
+            return self::FAILURE;
+        }
         if (config('cache.stores.redis.driver') !== 'redis') {
             $this->components->error('Store Redis tidak terkonfigurasi.');
 
@@ -34,6 +40,11 @@ class CheckRedisCache extends Command
             if (! $lock->get()) {
                 throw new \RuntimeException('Distributed lock Redis tidak dapat diperoleh.');
             }
+            foreach (['default', 'cache', 'session', 'queue'] as $connection) {
+                if (Redis::connection($connection)->ping() === false) {
+                    throw new \RuntimeException("Koneksi Redis {$connection} tidak merespons PING.");
+                }
+            }
             $cache->forget($key);
             if ($cache->has($key)) {
                 throw new \RuntimeException('Operasi forget Redis gagal.');
@@ -50,7 +61,7 @@ class CheckRedisCache extends Command
             }
         }
 
-        $this->components->info('Redis sehat: set/get/forget dan distributed lock berhasil.');
+        $this->components->info('Redis sehat: cache, lock, session, dan queue merespons dengan benar.');
 
         return self::SUCCESS;
     }

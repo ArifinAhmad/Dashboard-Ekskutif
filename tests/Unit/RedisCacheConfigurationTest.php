@@ -19,5 +19,10 @@ class RedisCacheConfigurationTest extends TestCase
         $this->assertSame('default', config('cache.stores.redis.lock_connection'));
         $this->assertSame('1', (string) config('database.redis.cache.database'));
         $this->assertSame('0', (string) config('database.redis.default.database'));
+        $this->assertSame('2', (string) config('database.redis.session.database'));
+        $this->assertSame('3', (string) config('database.redis.queue.database'));
+        $this->assertSame('cache', config('cache.stores.redis.connection'));
+        $this->assertSame('default', config('cache.stores.redis.lock_connection'));
+        $this->assertSame('queue', config('queue.connections.redis.connection'));
     }
 }

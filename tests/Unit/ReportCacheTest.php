@@ -9,6 +9,7 @@ use App\Services\Simrs\PharmacyReport;
 use App\Services\Simrs\QualityReport;
 use App\Services\Simrs\ReportManager;
 use App\Services\Simrs\ServiceVolumeReport;
+use App\Services\Simrs\SimrsCache;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Mockery;
@@ -62,6 +63,7 @@ class ReportCacheTest extends TestCase
             Mockery::mock(FinanceReport::class),
             Mockery::mock(QualityReport::class),
             Mockery::mock(CashierReport::class),
+            app(SimrsCache::class),
         );
     }
 }

@@ -11,6 +11,17 @@ class AuthenticationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_login_page_mounts_vue_with_secure_payload(): void
+    {
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('data-login-vue-root', false)
+            ->assertSee('data-login-initial-state', false)
+            ->assertSee('"loginUrl":', false)
+            ->assertDontSee('"password":', false)
+            ->assertSee('name="password"', false);
+    }
+
     public function test_active_user_can_login_and_session_is_regenerated(): void
     {
         $user = User::factory()->create(['password' => 'Secret-123', 'is_active' => true]);

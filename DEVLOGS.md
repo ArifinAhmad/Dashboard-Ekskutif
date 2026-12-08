@@ -96,6 +96,39 @@ Setiap entri sebaiknya berisi tanggal, konteks, keputusan, alternatif yang ditol
 - Radiologi memakai tab section dari `SupportReportDashboard`; chart dan ranking tampil berdampingan, sementara tab mengganti dataset tanpa reload atau query ulang.
 - Perubahan mengurangi jumlah instance ApexCharts aktif pada satu layar dan mempertahankan payload/cache laporan yang sama.
 
+## 2026-12-06 - Migrasi Menu Administrasi ke Vue
+
+- Pengguna & Role, Branding, Pengaturan Dashboard, serta Log Aktivitas/Error menggunakan mount point dan payload JSON Laravel yang di-escape.
+- Komponen dimuat dinamis per halaman; bundle administrasi berkisar 3–9 KB dan tidak dimuat pada dashboard/laporan biasa.
+- Mutasi tetap memakai form native dengan CSRF, `_method`, Form Request, transaksi, audit, dan proteksi backend yang sudah ada. Tidak dibuat API paralel yang dapat menduplikasi rule keamanan.
+
+## 2026-12-07 - Seluruh Submenu Mutu Berbasis Vue
+
+- Delapan laporan Kendali Mutu & Biaya menggunakan `SupportReportDashboard` dengan tema violet, KPI, preset periode, tab, chart, dan ranking.
+- Indikator Mutu Nasional, IKM, SPKP, dan SPAK menggunakan satu `QualityManagementApp` reusable. Payload disiapkan `QualityManagementPresenter`; CRUD backend, validasi, audit, dan permission tidak berubah.
+- UPP tetap pada `FormUpp.vue` karena membutuhkan grup input serta perhitungan keseimbangan yang berbeda.
+
+## 2026-12-07 - Konsolidasi Penunjang
+
+- Inventori Nonmedis dan Dapur dihapus dari katalog Penunjang.
+- Dashboard Penunjang Vue merangkum seluruh menu Farmasi aktif, Laboratorium, dan Radiologi melalui cache laporan yang sama.
+- Stok/aset menampilkan lokasi aktif; defecta menghitung stok global aktif; expiry menampilkan batch, sisa hari, dan lokasi fisik.
+- Rawat Jalan menambahkan Datang Sendiri dan estimasi pendapatan pasien umum berbasis payer code terkonfigurasi serta tanggal layanan masing-masing fact.
+
+## 2026-12-08 - Normalisasi Geografis Pasien dan Peta Choropleth NTB
+
+- Menambahkan `App\Services\Simrs\GeographyNormalizer` untuk menormalkan dan menggabungkan nama kabupaten/kota yang memiliki kata/singkatan sama (`Mataram`/`Kota Mataram`, `lotim`/`Lombok Timur`, `lobar`/`Lombok Barat`, `loteng`/`Lombok Tengah`, `klu`/`Lotara`/`Lombok Utara`, `ksb`/`Sumbawa Barat`, `Sumbawa Besar`/`Sumbawa`, `Kab.`/`Kabupaten`, serta konsolidasi nama kota/kabupaten umum lainnya) di `ServiceVolumeReport` dan `DashboardService`.
+- Menghapus `LIMIT` dini pada query SQL geografis agar seluruh variasi nama digabung lebih dulu di PHP tanpa kehilangan data; cache key laporan dan dashboard dinaikkan (`schema-v10`, `v10`).
+- Mengganti tampilan grid `Peta Sederhana` pada `ServiceReportDashboard` (termasuk modal detail) dengan komponen peta choropleth interaktif `PatientGeographyMap.vue` menggunakan Leaflet + `ntb-adm2.geojson` lokal (tanpa tile server eksternal), lengkap dengan badge jumlah pasien per wilayah, tooltip persentase, legenda kepadatan, fokus klik dua arah dengan daftar ranking, serta chip wilayah luar NTB/lainnya.
+
+## 2026-12-07 - Demografi Pelayanan dan Penyaringan IGD
+
+- Rawat Jalan dan Rawat Inap menambahkan kelompok umur, pendidikan, pekerjaan, dan kabupaten/kota berbasis `DISTINCT no_rawat`.
+- Umur dihitung pada tanggal event; Rawat Inap memakai admission pertama per episode, bukan setiap perpindahan kamar.
+- Bangsal IGD dikeluarkan memakai allow-list kode `SIMRS_IGD_WARD_CODES`, bukan pencarian nama bebas.
+- Section geografis ditampilkan sebagai peta sederhana grid/bubble tanpa tile atau geocoding eksternal.
+- Row numerik nol disaring dari payload visualisasi Rawat Inap, sedangkan bed aktif kosong tetap valid dan tidak dibuang.
+
 ## 2026-09-23 - Vertical Slice Aplikasi
 
 ### Implementasi

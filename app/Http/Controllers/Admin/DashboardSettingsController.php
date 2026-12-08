@@ -22,10 +22,10 @@ class DashboardSettingsController extends Controller
         $validated = $request->validate(['month' => ['nullable', 'date_format:Y-m']]);
         $month = CarbonImmutable::createFromFormat('!Y-m', $validated['month'] ?? now()->format('Y-m'))->startOfMonth();
 
-        return view('admin.dashboard-settings.edit', [
-            'settings' => $settings->get(),
-            'targets' => $settings->targetsFor($month),
-        ]);
+        return view('admin.dashboard-settings.edit', ['dashboardSettingsInitialState' => [
+            'csrf' => csrf_token(), 'settings' => $settings->get(), 'targets' => $settings->targetsFor($month),
+            'updateUrl' => route('admin.dashboard-settings.update'), 'errors' => session('errors')?->all() ?? [],
+        ]]);
     }
 
     public function update(UpdateDashboardSettingsRequest $request, DashboardSettingsService $settings, AuditService $audit): RedirectResponse

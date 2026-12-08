@@ -61,22 +61,18 @@ class AntiCorruptionPerceptionSurveyTest extends TestCase
         AntiCorruptionPerceptionSurvey::query()->create(['year' => 2026, 'quarter' => 1, 'achievement_100' => 75, 'respondents' => 100]);
         $this->actingAs($user)->get('/indikator-mutu/spak?year=2026')
             ->assertOk()
-            ->assertSee('SURVEI PERSEPSI ANTI KORUPSI (SPAK)', false)
-            ->assertSeeInOrder(['1. Tahun', '2. Periode', '3. Capaian (100)', '4. Capaian (Skala 4)', '5. Jml. Responden', 'Simpan'])
-            ->assertSee('Triwulan I')->assertSee('Triwulan IV')
-            ->assertSee('data-scale-result', false)->assertSee('readonly', false)
-            ->assertSee('Edit')->assertSee('Hapus');
+            ->assertSee('data-quality-management-vue-root', false)
+            ->assertSee('"surveyType":"spak"', false)
+            ->assertSee('"achievement_100":75', false);
     }
 
     public function test_saved_spak_is_listed_in_table_with_modal_edit_actions(): void
     {
         $survey = AntiCorruptionPerceptionSurvey::query()->create(['year' => 2026, 'quarter' => 4, 'achievement_100' => 91, 'respondents' => 110]);
         $this->actingAs($this->qualityManager())->get('/indikator-mutu/spak?year=2026')
-            ->assertOk()->assertSee('quality-data-table', false)
-            ->assertSeeInOrder(['Tahun', 'Periode', 'Capaian (100)', 'Skala 4', 'Responden', 'Aksi'])
-            ->assertSee('data-modal-open="edit-spak-'.$survey->id.'"', false);
+            ->assertOk()->assertSee('"id":'.$survey->id, false)->assertSee('"updateUrl":', false);
         $this->actingAs($this->qualityManager())->get('/indikator-mutu/spak?year=2026')
-            ->assertSee('data-modal-open="create-spak"', false)->assertSee('Tambah Data');
+            ->assertSee('data-quality-management-initial-state', false)->assertSee('"storeUrl":', false);
     }
 
     public function test_spak_result_is_visible_on_main_dashboard(): void

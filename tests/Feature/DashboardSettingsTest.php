@@ -54,6 +54,15 @@ class DashboardSettingsTest extends TestCase
         $this->actingAs(User::factory()->create())->get('/administrasi/pengaturan-dashboard')->assertForbidden();
     }
 
+    public function test_dashboard_settings_page_mounts_vue_payload(): void
+    {
+        $this->actingAs($this->admin())->get('/administrasi/pengaturan-dashboard?month=2026-11')
+            ->assertOk()
+            ->assertSee('data-admin-dashboard-settings-vue-root', false)
+            ->assertSee('data-admin-dashboard-settings-initial-state', false)
+            ->assertSee('"month":"2026-11"', false);
+    }
+
     public function test_admin_can_update_target_from_dashboard_modal_idempotently(): void
     {
         $admin = $this->admin();

@@ -5,20 +5,21 @@ namespace App\Http\Controllers;
 use App\Http\Requests\AntiCorruptionPerceptionSurveyRequest;
 use App\Models\AntiCorruptionPerceptionSurvey;
 use App\Services\AuditService;
+use App\Services\QualityManagementPresenter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class AntiCorruptionPerceptionSurveyController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, QualityManagementPresenter $presenter): View
     {
         abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
         $validated = $request->validate(['year' => ['nullable', 'integer', 'min:2000', 'max:2100']]);
         $year = (int) ($validated['year'] ?? now()->year);
         $surveys = AntiCorruptionPerceptionSurvey::query()->where('year', $year)->orderBy('quarter')->get();
 
-        return view('quality-indicators.spak', compact('surveys', 'year'));
+        return view('quality-indicators.spak', ['qualityManagementState' => $presenter->survey($surveys, $year, 'spak') + ['csrf' => csrf_token(), 'errors' => session('errors')?->all() ?? [], 'oldInput' => old(), 'oldRecordId' => old('_record_id')]]);
     }
 
     public function store(AntiCorruptionPerceptionSurveyRequest $request, AuditService $audit): RedirectResponse

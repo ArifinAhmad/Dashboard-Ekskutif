@@ -5,20 +5,21 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ServiceQualityPerceptionSurveyRequest;
 use App\Models\ServiceQualityPerceptionSurvey;
 use App\Services\AuditService;
+use App\Services\QualityManagementPresenter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class ServiceQualityPerceptionSurveyController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, QualityManagementPresenter $presenter): View
     {
         abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
         $validated = $request->validate(['year' => ['nullable', 'integer', 'min:2000', 'max:2100']]);
         $year = (int) ($validated['year'] ?? now()->year);
         $surveys = ServiceQualityPerceptionSurvey::query()->where('year', $year)->orderBy('quarter')->get();
 
-        return view('quality-indicators.spkp', compact('surveys', 'year'));
+        return view('quality-indicators.spkp', ['qualityManagementState' => $presenter->survey($surveys, $year, 'spkp') + ['csrf' => csrf_token(), 'errors' => session('errors')?->all() ?? [], 'oldInput' => old(), 'oldRecordId' => old('_record_id')]]);
     }
 
     public function store(ServiceQualityPerceptionSurveyRequest $request, AuditService $audit): RedirectResponse

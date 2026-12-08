@@ -26,14 +26,10 @@ class AccessManagementTest extends TestCase
 
         $this->actingAs($admin)->get('/administrasi/akses')
             ->assertOk()
-            ->assertSee('Pengguna dan role')
-            ->assertSee('Daftar role')
-            ->assertSee('Tambah Role Baru')
-            ->assertSee('data-modal-open="create-role-modal"', false)
-            ->assertSee('Tambah Pengguna Baru')
-            ->assertSee('data-modal-open="create-user-modal"', false)
-            ->assertSee('icon-button edit', false)
-            ->assertSee('Action');
+            ->assertSee('data-admin-access-vue-root', false)
+            ->assertSee('data-admin-access-initial-state', false)
+            ->assertSee('"superAdmin":true', false)
+            ->assertSee('"permissionsCount":', false);
     }
 
     public function test_regular_user_cannot_open_access_management_page(): void

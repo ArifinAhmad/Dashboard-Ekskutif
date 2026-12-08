@@ -6,7 +6,12 @@ use Carbon\CarbonImmutable;
 
 class ServiceVolumeReport
 {
-    public function __construct(private ReadOnlySimrs $simrs) {}
+    private GeographyNormalizer $geography;
+
+    public function __construct(private ReadOnlySimrs $simrs, ?GeographyNormalizer $geography = null)
+    {
+        $this->geography = $geography ?? new GeographyNormalizer;
+    }
 
     public function get(string $report, CarbonImmutable $from, CarbonImmutable $to): array
     {
@@ -40,7 +45,7 @@ class ServiceVolumeReport
 
     private function emergencyRegistration(array $dates, string $where, $payer, $doctor, $daily, $status, int $total): array
     {
-        $referrers = $this->simrs->select("SELECT COALESCE(rm.perujuk, '-') AS label, COUNT(rm.no_rawat) AS total FROM rujuk_masuk rm INNER JOIN reg_periksa r ON r.no_rawat = rm.no_rawat WHERE {$where} GROUP BY rm.perujuk ORDER BY total DESC", $dates);
+        $referrers = $this->referrerCategories($where, $dates);
         $monthly = $this->simrs->select("SELECT DATE_FORMAT(r.tgl_registrasi, '%m-%Y') AS label, COUNT(r.no_rawat) AS total FROM reg_periksa r WHERE {$where} GROUP BY DATE_FORMAT(r.tgl_registrasi, '%Y-%m'), DATE_FORMAT(r.tgl_registrasi, '%m-%Y') ORDER BY DATE_FORMAT(r.tgl_registrasi, '%Y-%m')", $dates);
         $newDaily = $this->registrationTrend($where, $dates, 'Baru', 'day');
         $newMonthly = $this->registrationTrend($where, $dates, 'Baru', 'month');
@@ -77,9 +82,24 @@ class ServiceVolumeReport
         return $this->simrs->select("SELECT DATE_FORMAT(r.tgl_registrasi, '{$format}') AS label, COUNT(r.no_rawat) AS total FROM reg_periksa r WHERE {$where} AND r.stts_daftar = ? GROUP BY {$group}, DATE_FORMAT(r.tgl_registrasi, '{$format}') ORDER BY {$group}", [...$dates, $registrationStatus]);
     }
 
+    private function referrerCategories(string $where, array $dates)
+    {
+        $category = <<<'SQL'
+            CASE
+                WHEN rm.no_rawat IS NULL THEN 'Datang Sendiri'
+                WHEN LOWER(TRIM(COALESCE(rm.perujuk, ''))) REGEXP '(^|[^a-z])(rumah[[:space:]]*sakit|rumkit|rsud|rsup|rsi|rsia|rs)([^a-z]|$)' THEN 'Rumah Sakit'
+                WHEN LOWER(TRIM(COALESCE(rm.perujuk, ''))) REGEXP '(^|[^a-z])(klinik|praktek|praktik|dokter|dr)([^a-z]|$)' THEN 'Klinik'
+                WHEN LOWER(TRIM(COALESCE(rm.perujuk, ''))) REGEXP '(^|[^a-z])(puskesmas|pustu|pkm|kota[[:space:]]*mataram|mataram|lombok[[:space:]]*barat|lobar|lombok[[:space:]]*tengah|loteng|lombok[[:space:]]*timur|lotim|lombok[[:space:]]*utara|klu|sumbawa[[:space:]]*barat|ksb|sumbawa|dompu|kota[[:space:]]*bima|bima)([^a-z]|$)' THEN 'Puskesmas'
+                ELSE 'Lainnya'
+            END
+        SQL;
+
+        return $this->simrs->select("SELECT {$category} AS label, COUNT(DISTINCT r.no_rawat) AS total FROM reg_periksa r LEFT JOIN rujuk_masuk rm ON rm.no_rawat = r.no_rawat WHERE {$where} GROUP BY label ORDER BY total DESC, label", $dates);
+    }
+
     private function outpatientRegistration(array $dates, string $where, $payer, $doctor, $clinic, $daily, $status, int $total): array
     {
-        $referrers = $this->simrs->select("SELECT COALESCE(NULLIF(TRIM(rm.perujuk), ''), '-') AS label, COUNT(r.no_rawat) AS total FROM reg_periksa r INNER JOIN rujuk_masuk rm ON rm.no_rawat = r.no_rawat WHERE {$where} GROUP BY COALESCE(NULLIF(TRIM(rm.perujuk), ''), '-') ORDER BY total DESC", $dates);
+        $referrers = $this->referrerCategories($where, $dates);
         $monthly = $this->simrs->select("SELECT DATE_FORMAT(r.tgl_registrasi, '%m-%Y') AS label, COUNT(r.no_rawat) AS total FROM reg_periksa r WHERE {$where} GROUP BY DATE_FORMAT(r.tgl_registrasi, '%Y-%m'), DATE_FORMAT(r.tgl_registrasi, '%m-%Y') ORDER BY DATE_FORMAT(r.tgl_registrasi, '%Y-%m')", $dates);
         $doctorClinic = $this->simrs->select("SELECT p.nm_poli AS poli, d.nm_dokter AS dokter, COUNT(r.no_rawat) AS total FROM reg_periksa r INNER JOIN poliklinik p ON p.kd_poli = r.kd_poli INNER JOIN dokter d ON d.kd_dokter = r.kd_dokter WHERE {$where} GROUP BY p.kd_poli, p.nm_poli, d.kd_dokter, d.nm_dokter ORDER BY p.nm_poli, total DESC", $dates);
         $patientTypeClinic = $this->simrs->select("SELECT p.nm_poli AS poli, SUM(r.status_poli = 'Baru') AS baru, SUM(r.status_poli = 'Lama') AS lama, COUNT(r.no_rawat) AS total FROM reg_periksa r INNER JOIN poliklinik p ON p.kd_poli = r.kd_poli WHERE {$where} GROUP BY p.kd_poli, p.nm_poli ORDER BY total DESC", $dates);
@@ -88,6 +108,8 @@ class ServiceVolumeReport
         $topDiseases = $this->simrs->select("SELECT CONCAT(dp.kd_penyakit, ' - ', COALESCE(py.nm_penyakit, '')) AS label, COUNT(DISTINCT dp.no_rawat) AS total FROM diagnosa_pasien dp INNER JOIN penyakit py ON py.kd_penyakit = dp.kd_penyakit INNER JOIN reg_periksa r ON r.no_rawat = dp.no_rawat WHERE {$where} AND r.status_lanjut = 'Ralan' AND dp.status = 'Ralan' AND dp.prioritas = 1 GROUP BY dp.kd_penyakit, py.nm_penyakit ORDER BY total DESC, dp.kd_penyakit LIMIT 10", $dates);
         $topProcedures = $this->simrs->select("SELECT CONCAT(pp.kode, ' - ', COALESCE(i.deskripsi_panjang, '')) AS label, COUNT(DISTINCT pp.no_rawat) AS total FROM prosedur_pasien pp INNER JOIN icd9 i ON i.kode = pp.kode INNER JOIN reg_periksa r ON r.no_rawat = pp.no_rawat WHERE {$where} AND r.status_lanjut = 'Ralan' AND pp.status = 'Ralan' GROUP BY pp.kode, i.deskripsi_panjang ORDER BY total DESC, pp.kode LIMIT 10", $dates);
         $topBillingActions = $this->simrs->select("SELECT billing.label, SUM(billing.total) AS total FROM (SELECT CONCAT(j.kd_jenis_prw, ' - ', j.nm_perawatan) AS label, COUNT(*) AS total FROM rawat_jl_dr x INNER JOIN jns_perawatan j ON j.kd_jenis_prw = x.kd_jenis_prw INNER JOIN reg_periksa r ON r.no_rawat = x.no_rawat WHERE {$where} AND r.status_lanjut = 'Ralan' GROUP BY j.kd_jenis_prw, j.nm_perawatan UNION ALL SELECT CONCAT(j.kd_jenis_prw, ' - ', j.nm_perawatan), COUNT(*) FROM rawat_jl_pr x INNER JOIN jns_perawatan j ON j.kd_jenis_prw = x.kd_jenis_prw INNER JOIN reg_periksa r ON r.no_rawat = x.no_rawat WHERE {$where} AND r.status_lanjut = 'Ralan' GROUP BY j.kd_jenis_prw, j.nm_perawatan UNION ALL SELECT CONCAT(j.kd_jenis_prw, ' - ', j.nm_perawatan), COUNT(*) FROM rawat_jl_drpr x INNER JOIN jns_perawatan j ON j.kd_jenis_prw = x.kd_jenis_prw INNER JOIN reg_periksa r ON r.no_rawat = x.no_rawat WHERE {$where} AND r.status_lanjut = 'Ralan' GROUP BY j.kd_jenis_prw, j.nm_perawatan) billing GROUP BY billing.label ORDER BY total DESC, billing.label LIMIT 10", [...$dates, ...$dates, ...$dates]);
+        $estimatedRevenue = $this->generalOutpatientRevenue($dates[1], $dates[2]);
+        $demographics = $this->outpatientDemographics($where, $dates);
         $patientTypeTotals = collect($patientTypeClinic);
         $genderTotals = collect($genderClinic);
 
@@ -99,6 +121,7 @@ class ServiceVolumeReport
                 'Pasien lama' => (int) $patientTypeTotals->sum('lama'),
                 'Pasien laki-laki' => (int) $genderTotals->sum('laki_laki'),
                 'Pasien perempuan' => (int) $genderTotals->sum('perempuan'),
+                'Estimasi pendapatan pasien umum' => (float) $estimatedRevenue->sum('total'),
             ],
             'sections' => [
                 $this->section('Pelayanan Per Cara Bayar', $payer),
@@ -115,8 +138,39 @@ class ServiceVolumeReport
                 $this->section('10 Penyakit Terbanyak Rawat Jalan', $topDiseases),
                 $this->section('10 Prosedur ICD-9 Terbanyak Rawat Jalan', $topProcedures),
                 $this->section('10 Tindakan Billing Terbanyak Rawat Jalan', $topBillingActions),
+                $this->detailSection('Estimasi Pendapatan Rawat Jalan Pasien Umum', ['komponen' => 'Komponen Pemeriksaan', 'total' => 'Estimasi Pendapatan'], $estimatedRevenue),
+                ...$demographics,
             ],
         ];
+    }
+
+    private function outpatientDemographics(string $where, array $dates): array
+    {
+        $base = "FROM reg_periksa r INNER JOIN pasien p ON p.no_rkm_medis=r.no_rkm_medis WHERE {$where} AND r.status_lanjut='Ralan' AND r.stts<>'Batal'";
+        $age = $this->simrs->select("SELECT CASE WHEN p.tgl_lahir IS NULL OR p.tgl_lahir='0000-00-00' THEN 'Tidak diketahui' WHEN TIMESTAMPDIFF(YEAR,p.tgl_lahir,r.tgl_registrasi)<=5 THEN '0-5 Tahun' WHEN TIMESTAMPDIFF(YEAR,p.tgl_lahir,r.tgl_registrasi)<=12 THEN '6-12 Tahun' WHEN TIMESTAMPDIFF(YEAR,p.tgl_lahir,r.tgl_registrasi)<=17 THEN '13-17 Tahun' WHEN TIMESTAMPDIFF(YEAR,p.tgl_lahir,r.tgl_registrasi)<=59 THEN '18-59 Tahun' ELSE '60+ Tahun' END label, COUNT(DISTINCT r.no_rawat) total {$base} GROUP BY label HAVING total>0 ORDER BY FIELD(label,'0-5 Tahun','6-12 Tahun','13-17 Tahun','18-59 Tahun','60+ Tahun','Tidak diketahui')", $dates);
+        $education = $this->simrs->select("SELECT CASE WHEN p.pnd IS NULL OR TRIM(p.pnd) IN ('','-') THEN 'Tidak diketahui' ELSE p.pnd END label, COUNT(DISTINCT r.no_rawat) total {$base} GROUP BY label HAVING total>0 ORDER BY total DESC", $dates);
+        $occupation = $this->simrs->select("SELECT COALESCE(NULLIF(TRIM(p.pekerjaan),''),'Tidak diketahui') label, COUNT(DISTINCT r.no_rawat) total {$base} GROUP BY label HAVING total>0 ORDER BY total DESC LIMIT 15", $dates);
+        $geography = $this->geography->aggregate(
+            $this->simrs->select("SELECT COALESCE(NULLIF(TRIM(k.nm_kab),''),'Tidak diketahui') label, COUNT(DISTINCT r.no_rawat) total FROM reg_periksa r INNER JOIN pasien p ON p.no_rkm_medis=r.no_rkm_medis LEFT JOIN kabupaten k ON k.kd_kab=p.kd_kab WHERE {$where} AND r.status_lanjut='Ralan' AND r.stts<>'Batal' GROUP BY label HAVING total>0 ORDER BY total DESC", $dates)
+        );
+
+        return [$this->section('Kelompok Umur Pasien Rawat Jalan', $age), $this->section('Pendidikan Pasien Rawat Jalan', $education), $this->section('Pekerjaan Pasien Rawat Jalan', $occupation), $this->section('Geografis Pasien Rawat Jalan', $geography)];
+    }
+
+    private function generalOutpatientRevenue(string $from, string $toExclusive)
+    {
+        $codes = config('simrs.general_payer_codes', ['A09']);
+        if ($codes === []) {
+            return collect();
+        }
+        $in = implode(',', array_fill(0, count($codes), '?'));
+        $bindings = [];
+        foreach (range(1, 6) as $_) {
+            $bindings = [...$bindings, $from, $toExclusive, ...$codes];
+        }
+        $sql = "SELECT revenue.komponen, CAST(SUM(revenue.total) AS DECIMAL(18,2)) AS total FROM (SELECT 'Tindakan Dokter' komponen,SUM(x.biaya_rawat) total FROM rawat_jl_dr x JOIN reg_periksa r ON r.no_rawat=x.no_rawat WHERE x.tgl_perawatan>=? AND x.tgl_perawatan<? AND r.kd_pj IN ({$in}) AND r.stts<>'Batal' UNION ALL SELECT 'Tindakan Petugas',SUM(x.biaya_rawat) FROM rawat_jl_pr x JOIN reg_periksa r ON r.no_rawat=x.no_rawat WHERE x.tgl_perawatan>=? AND x.tgl_perawatan<? AND r.kd_pj IN ({$in}) AND r.stts<>'Batal' UNION ALL SELECT 'Tindakan Dokter & Petugas',SUM(x.biaya_rawat) FROM rawat_jl_drpr x JOIN reg_periksa r ON r.no_rawat=x.no_rawat WHERE x.tgl_perawatan>=? AND x.tgl_perawatan<? AND r.kd_pj IN ({$in}) AND r.stts<>'Batal' UNION ALL SELECT 'Laboratorium',SUM(x.biaya) FROM periksa_lab x JOIN reg_periksa r ON r.no_rawat=x.no_rawat WHERE x.tgl_periksa>=? AND x.tgl_periksa<? AND x.status='Ralan' AND r.kd_pj IN ({$in}) AND r.stts<>'Batal' UNION ALL SELECT 'Detail Laboratorium',SUM(x.biaya_item) FROM detail_periksa_lab x JOIN reg_periksa r ON r.no_rawat=x.no_rawat WHERE x.tgl_periksa>=? AND x.tgl_periksa<? AND r.kd_pj IN ({$in}) AND r.stts<>'Batal' AND EXISTS(SELECT 1 FROM periksa_lab h WHERE h.no_rawat=x.no_rawat AND h.kd_jenis_prw=x.kd_jenis_prw AND h.tgl_periksa=x.tgl_periksa AND h.jam=x.jam AND h.status='Ralan') UNION ALL SELECT 'Radiologi',SUM(x.biaya) FROM periksa_radiologi x JOIN reg_periksa r ON r.no_rawat=x.no_rawat WHERE x.tgl_periksa>=? AND x.tgl_periksa<? AND x.status='Ralan' AND r.kd_pj IN ({$in}) AND r.stts<>'Batal') revenue GROUP BY revenue.komponen HAVING total>0 ORDER BY total DESC";
+
+        return $this->simrs->select($sql, $bindings);
     }
 
     private function ancillary(CarbonImmutable $from, CarbonImmutable $to, string $factTable, string $masterTable): array
@@ -172,6 +226,7 @@ class ServiceVolumeReport
         $admission = $this->inpatientScope('tgl_masuk', 'Tanggal Masuk', $dates, false);
         $discharge = $this->inpatientScope('tgl_keluar', 'Tanggal Pulang', $dates, true);
         $beds = $this->bedAvailability();
+        $demographics = $this->inpatientDemographics($dates);
 
         return [
             'summary' => [
@@ -187,13 +242,28 @@ class ServiceVolumeReport
                 'Tempat tidur terisi' => $beds['occupied'],
                 'Total tempat tidur aktif' => $beds['total'],
             ],
-            'sections' => [$beds['ward_section'], $beds['class_section'], ...$admission['sections'], ...$discharge['sections']],
+            'sections' => [$beds['ward_section'], $beds['class_section'], ...$demographics, ...$admission['sections'], ...$discharge['sections']],
         ];
+    }
+
+    private function inpatientDemographics(array $dates): array
+    {
+        $excluded = $this->inpatientWardExclusion('bg');
+        $cohort = "FROM (SELECT no_rawat, MIN(TIMESTAMP(tgl_masuk,jam_masuk)) event_at FROM kamar_inap WHERE tgl_masuk IS NOT NULL AND tgl_masuk<>'0000-00-00' GROUP BY no_rawat) first_stay INNER JOIN kamar_inap ki ON ki.no_rawat=first_stay.no_rawat AND TIMESTAMP(ki.tgl_masuk,ki.jam_masuk)=first_stay.event_at INNER JOIN kamar km ON km.kd_kamar=ki.kd_kamar INNER JOIN bangsal bg ON bg.kd_bangsal=km.kd_bangsal INNER JOIN reg_periksa r ON r.no_rawat=ki.no_rawat INNER JOIN pasien p ON p.no_rkm_medis=r.no_rkm_medis LEFT JOIN kabupaten k ON k.kd_kab=p.kd_kab WHERE first_stay.event_at>=? AND first_stay.event_at<? {$excluded}";
+        $age = $this->simrs->select("SELECT CASE WHEN p.tgl_lahir IS NULL OR p.tgl_lahir='0000-00-00' OR p.tgl_lahir>DATE(first_stay.event_at) THEN 'Tidak diketahui' WHEN TIMESTAMPDIFF(YEAR,p.tgl_lahir,DATE(first_stay.event_at))<=5 THEN '0-5 Tahun' WHEN TIMESTAMPDIFF(YEAR,p.tgl_lahir,DATE(first_stay.event_at))<=12 THEN '6-12 Tahun' WHEN TIMESTAMPDIFF(YEAR,p.tgl_lahir,DATE(first_stay.event_at))<=17 THEN '13-17 Tahun' WHEN TIMESTAMPDIFF(YEAR,p.tgl_lahir,DATE(first_stay.event_at))<=59 THEN '18-59 Tahun' ELSE '60+ Tahun' END label, COUNT(DISTINCT ki.no_rawat) total {$cohort} GROUP BY label HAVING total>0 ORDER BY FIELD(label,'0-5 Tahun','6-12 Tahun','13-17 Tahun','18-59 Tahun','60+ Tahun','Tidak diketahui')", $dates);
+        $education = $this->simrs->select("SELECT CASE WHEN p.pnd IS NULL OR TRIM(p.pnd) IN ('','-') THEN 'Tidak diketahui' ELSE p.pnd END label, COUNT(DISTINCT ki.no_rawat) total {$cohort} GROUP BY label HAVING total>0 ORDER BY total DESC", $dates);
+        $occupation = $this->simrs->select("SELECT COALESCE(NULLIF(TRIM(p.pekerjaan),''),'Tidak diketahui') label, COUNT(DISTINCT ki.no_rawat) total {$cohort} GROUP BY label HAVING total>0 ORDER BY total DESC LIMIT 15", $dates);
+        $geography = $this->geography->aggregate(
+            $this->simrs->select("SELECT COALESCE(NULLIF(TRIM(k.nm_kab),''),'Tidak diketahui') label, COUNT(DISTINCT ki.no_rawat) total {$cohort} GROUP BY label HAVING total>0 ORDER BY total DESC", $dates)
+        );
+
+        return [$this->section('Kelompok Umur Pasien Rawat Inap', $age), $this->section('Pendidikan Pasien Rawat Inap', $education), $this->section('Pekerjaan Pasien Rawat Inap', $occupation), $this->section('Geografis Pasien Rawat Inap', $geography)];
     }
 
     private function bedAvailability(): array
     {
-        $rows = $this->simrs->select(<<<'SQL'
+        $excluded = $this->inpatientWardExclusion('b');
+        $rows = $this->simrs->select(<<<SQL
             SELECT b.nm_bangsal AS bangsal, k.kelas,
                 COUNT(k.kd_kamar) AS total,
                 SUM(k.status = 'KOSONG') AS kosong,
@@ -204,6 +274,7 @@ class ServiceVolumeReport
             FROM kamar k
             INNER JOIN bangsal b ON b.kd_bangsal = k.kd_bangsal
             WHERE k.statusdata = '1' AND b.status = '1'
+                {$excluded}
             GROUP BY b.kd_bangsal, b.nm_bangsal, k.kelas
             ORDER BY b.nm_bangsal, k.kelas
         SQL);
@@ -244,12 +315,13 @@ class ServiceVolumeReport
     private function inpatientScope(string $dateColumn, string $scope, array $dates, bool $requiresDischarge): array
     {
         abort_unless(in_array($dateColumn, ['tgl_masuk', 'tgl_keluar'], true), 500);
-        $where = "ki.stts_pulang <> 'Pindah Kamar' AND ki.{$dateColumn} >= ? AND ki.{$dateColumn} < ?";
+        $excludedCodes = $this->inpatientWardCodes();
+        $where = "ki.stts_pulang <> 'Pindah Kamar' AND ki.{$dateColumn} >= ? AND ki.{$dateColumn} < ? AND NOT EXISTS (SELECT 1 FROM kamar kmx WHERE kmx.kd_kamar=ki.kd_kamar AND kmx.kd_bangsal IN ({$excludedCodes}))";
         if ($requiresDischarge) {
             $where .= " AND ki.tgl_keluar <> '0000-00-00'";
         }
         $payers = $this->simrs->select("SELECT p.png_jawab AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat INNER JOIN penjab p ON p.kd_pj = r.kd_pj WHERE {$where} GROUP BY p.kd_pj, p.png_jawab ORDER BY total DESC", $dates);
-        $wards = $this->simrs->select("SELECT b.nm_bangsal AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN kamar k ON k.kd_kamar = ki.kd_kamar INNER JOIN bangsal b ON b.kd_bangsal = k.kd_bangsal WHERE {$where} GROUP BY b.kd_bangsal, b.nm_bangsal ORDER BY total DESC", $dates);
+        $wards = $this->simrs->select("SELECT b.nm_bangsal AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN kamar k ON k.kd_kamar = ki.kd_kamar INNER JOIN bangsal b ON b.kd_bangsal = k.kd_bangsal WHERE {$where} GROUP BY b.kd_bangsal, b.nm_bangsal HAVING total > 0 ORDER BY total DESC", $dates);
         $classes = $this->simrs->select("SELECT k.kelas AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN kamar k ON k.kd_kamar = ki.kd_kamar WHERE {$where} GROUP BY k.kelas ORDER BY total DESC", $dates);
         $clinics = $this->simrs->select("SELECT p.nm_poli AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat INNER JOIN poliklinik p ON p.kd_poli = r.kd_poli WHERE {$where} GROUP BY p.kd_poli, p.nm_poli ORDER BY total DESC", $dates);
         $doctors = $this->simrs->select("SELECT d.nm_dokter AS label, COUNT(DISTINCT ki.no_rawat) AS total FROM kamar_inap ki INNER JOIN reg_periksa r ON r.no_rawat = ki.no_rawat INNER JOIN dokter d ON d.kd_dokter = r.kd_dokter WHERE {$where} GROUP BY d.kd_dokter, d.nm_dokter ORDER BY total DESC", $dates);
@@ -293,6 +365,24 @@ class ServiceVolumeReport
     private function trendSection(string $title, iterable $rows, string $valueKey): array
     {
         return $this->section($title, collect($rows)->map(fn ($row) => (object) ['label' => $row->label, 'total' => $row->{$valueKey}]));
+    }
+
+    private function inpatientWardCodes(): string
+    {
+        $codes = collect(config('simrs.igd_ward_codes', ['IGD', 'IGDP']))
+            ->map(fn ($code) => strtoupper(trim((string) $code)))
+            ->filter(fn ($code) => preg_match('/^[A-Z0-9_-]+$/', $code))
+            ->unique()
+            ->values();
+
+        return $codes->isEmpty() ? "'__NONE__'" : $codes->map(fn ($code) => "'{$code}'")->implode(',');
+    }
+
+    private function inpatientWardExclusion(string $alias): string
+    {
+        abort_unless(in_array($alias, ['b', 'bg'], true), 500);
+
+        return "AND {$alias}.kd_bangsal NOT IN ({$this->inpatientWardCodes()})";
     }
 
     private function section(string $title, iterable $rows): array

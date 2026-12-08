@@ -1,5 +1,20 @@
 # Arsitektur Teknis
 
+- `SimrsCache` memusatkan Redis-first cache, distributed lock anti-stampede, kompresi payload besar, cooldown saat Redis gagal, dan fallback file sementara.
+- Redis DB dipisahkan: default/lock DB 0, cache DB 1, session DB 2, queue DB 3.
+- `SupportDashboardController` merangkum menu prioritas Penunjang melalui `ReportManager`; cache Redis yang sama mencegah query ulang saat laporan detail sudah hangat.
+- Stok farmasi memakai grain barang-lokasi untuk baris non-batch/faktur kosong, hanya bangsal aktif selain sentinel `-`; defecta memakai minimum global `databarang.stokminimal` terhadap total stok seluruh bangsal aktif.
+- Estimasi pendapatan pasien umum memakai allow-list `SIMRS_GENERAL_PAYER_CODES`, tanggal layanan tiap fact, UNION ALL tindakan/lab/radiologi, dan tidak memakai tabel snapshot `billing`.
+- Dashboard Penunjang memuat seluruh laporan Farmasi aktif serta Laboratorium/Radiologi sesuai permission. Setiap kartu mengambil data lewat `ReportManager`, sehingga cache Redis dan failure isolation tetap berlaku.
+- Stok farmasi dilaporkan pada grain barang-lokasi; defecta memakai total stok lokasi aktif terhadap minimum global; kedaluwarsa menghubungkan batch ke lokasi dengan `kode_brng + no_batch + no_faktur`.
+- Nama lokasi/depo stok dinormalisasi dengan `LOWER(TRIM(nm_bangsal))` agar kode bangsal berbeda dengan nama sama tidak menghasilkan baris visual duplikat.
+- Demografi Rawat Jalan memakai grain `DISTINCT no_rawat`, status lanjut Ralan, non-batal, dan umur pada tanggal registrasi. Demografi Rawat Inap memakai admission pertama per `no_rawat` dan daftar kode bangsal IGD terkonfigurasi (`SIMRS_IGD_WARD_CODES`).
+- Dashboard dan laporan populer dihangatkan scheduler dengan `withoutOverlapping` dan `onOneServer`.
+
+- `SimrsCache` memusatkan Redis-first cache, lock anti-stampede, kompresi payload besar, cooldown ketika Redis gagal, dan fallback file sementara.
+- Redis DB dipisahkan: default/lock DB 0, cache DB 1, session DB 2, queue DB 3.
+- Dashboard dan laporan populer dihangatkan scheduler dengan `withoutOverlapping` dan `onOneServer`.
+
 ## Status Dokumen
 
 Dokumen ini menerjemahkan PRD menjadi arah arsitektur dan keputusan awal. Bagian berlabel target belum menyatakan implementasi tersedia. Kondisi source tree aktual dicatat di `MEMORY.md` dan harus diverifikasi saat perubahan dibuat.
@@ -41,7 +56,12 @@ flowchart LR
 - Tiga laporan pelayanan utama memakai `ServiceReportDashboard.vue`. `ReportController` memetakan hasil query/cache mentah ke DTO view-only; query, cache, Excel, dan PDF tetap memakai kontrak laporan asli. Renderer SVG native pelayanan lama dihapus, sedangkan renderer generic tetap dipakai laporan chart nonpelayanan.
 - Laporan Penunjang aktif memakai `SupportReportDashboard.vue`: Laravel mengirim summary, section, column/format metadata, category key, chart keys, serta rows. Vue membatasi grafik ke kategori teratas namun tabel tetap menampilkan seluruh data.
 - Laboratorium dan Radiologi Pelayanan berbagi `SupportReportDashboard.vue`; keduanya memakai hasil `ReportManager` yang sudah direkonsiliasi dan tidak melakukan request/query kedua saat mount. Dynamic import hanya terjadi pada halaman yang memiliki mount point penunjang.
+- Seluruh laporan modul `mutu` berbagi `SupportReportDashboard.vue`; Laravel tetap menyediakan summary/section/format/rows dan Vue hanya menangani KPI, tab, grafik, ranking, filter, serta ekspor. Query `QualityReport` dan cache `ReportManager` tidak diduplikasi.
+- `QualityManagementApp.vue` dipakai bersama oleh Indikator Mutu Nasional, IKM, SPKP, dan SPAK. `QualityManagementPresenter` menormalisasi model/route menjadi payload Vue, sedangkan submit tetap memakai endpoint Laravel ber-CSRF dan Form Request yang sama. UPP tetap memakai `FormUpp.vue` karena struktur datanya multidimensi dan memiliki endpoint JSON khusus.
+- `LoginApp.vue` dimuat dinamis hanya pada route login. Blade hanya mengirim CSRF, URL login, branding, old email/remember, dan error; password tidak pernah diserialisasi ke payload Vue.
+- `PharmacyReport::medicineBy()` mengagregasi per unit-barang-status dengan alias tetap, lalu membangun section Semua/Ralan/Ranap secara immutable. Cache schema laporan dinaikkan agar payload query lama tidak digunakan.
 - Vite memisahkan chunk `vue`, `icons`, dan `charts`; ApexCharts tetap dimuat hanya pada Vue island yang membutuhkan grafik.
+- Empat halaman Administrasi memakai Vue island terpisah (`AdminAccessApp`, `AdminBrandingApp`, `AdminDashboardSettingsApp`, `AdminActivityLogsApp`). Laravel tetap menyiapkan payload terotorisasi dan menerima mutasi melalui endpoint Form Request/CSRF yang sama; Vue hanya menangani presentasi serta interaksi.
 - Redis untuk cache, rate limit, session, dan queue bila infrastruktur mendukung.
 - Horizon bila queue Redis dipakai.
 - Library XLSX berbasis PhpSpreadsheet dan renderer PDF terpelihara.
@@ -95,6 +115,7 @@ Defense in depth target:
 
 - `ServiceVolumeReport`: laboratorium/radiologi dengan scope seluruh pasien/rawat jalan/rawat inap.
 - Rawat Jalan memperkaya hasil dengan Top 10 diagnosis utama `diagnosa_pasien.prioritas = 1` dan Top 10 prosedur ICD-9 dari `prosedur_pasien`; keduanya menghitung `no_rawat` unik, status Ralan, dan periode registrasi yang sama dengan laporan.
+- Pelayanan Per Perujuk memakai CASE berprioritas `Rumah Sakit → Klinik → Puskesmas → Lainnya`. Regex Rumah Sakit mengenali `rumah sakit`, `rumkit`, dan singkatan RS; Klinik mengenali `klinik`, `praktik/praktek`, `dokter/dr`; Puskesmas mengenali istilah fasilitas primer serta alias wilayah NTB seperti Mataram, Lobar/Loteng/Lotim/KLU, Sumbawa/KSB, Dompu, dan Bima. Jumlah menggunakan `COUNT(DISTINCT no_rawat)`.
 - Top 10 Tindakan Billing Rawat Jalan menggabungkan frekuensi baris `rawat_jl_dr`, `rawat_jl_pr`, dan `rawat_jl_drpr` berdasarkan `kd_jenis_prw`, lalu mengelompokkan kembali hasil UNION ALL agar tindakan dokter, petugas, dan kolaborasi tampil dalam satu ranking tanpa menyamakan frekuensi baris billing dengan kunjungan unik.
 - `ServiceReportDashboard.vue` mengecualikan tiga section Top 10 dari pagination kartu umum, menampilkannya dalam satu panel daftar bertab, dan menunda render ApexCharts detail hingga modal Lihat Detail dibuka.
 - `ServiceReportDashboard.vue` memakai `selectedSection` dan satu panel aktif untuk Rawat Jalan, Rawat Inap, serta IGD; tab period group hanya memfilter daftar tab, bukan merender semua chart sekaligus.

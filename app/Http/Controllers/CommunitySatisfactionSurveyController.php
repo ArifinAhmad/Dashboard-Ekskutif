@@ -5,20 +5,21 @@ namespace App\Http\Controllers;
 use App\Http\Requests\CommunitySatisfactionSurveyRequest;
 use App\Models\CommunitySatisfactionSurvey;
 use App\Services\AuditService;
+use App\Services\QualityManagementPresenter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class CommunitySatisfactionSurveyController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, QualityManagementPresenter $presenter): View
     {
         abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
         $validated = $request->validate(['year' => ['nullable', 'integer', 'min:2000', 'max:2100']]);
         $year = (int) ($validated['year'] ?? now()->year);
         $satisfactionSurveys = CommunitySatisfactionSurvey::query()->where('year', $year)->orderBy('quarter')->get();
 
-        return view('quality-indicators.satisfaction', compact('satisfactionSurveys', 'year'));
+        return view('quality-indicators.satisfaction', ['qualityManagementState' => $presenter->survey($satisfactionSurveys, $year, 'ikm') + ['csrf' => csrf_token(), 'errors' => session('errors')?->all() ?? [], 'oldInput' => old(), 'oldRecordId' => old('_record_id')]]);
     }
 
     public function store(CommunitySatisfactionSurveyRequest $request, AuditService $audit): RedirectResponse

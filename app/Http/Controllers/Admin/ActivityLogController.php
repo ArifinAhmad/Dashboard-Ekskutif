@@ -34,6 +34,17 @@ class ActivityLogController extends Controller
             })
             ->latest('id')->paginate(25)->withQueryString();
 
-        return view('admin.activity-logs.index', compact('logs', 'filters'));
+        return view('admin.activity-logs.index', ['activityLogsInitialState' => [
+            'filters' => $filters,
+            'rows' => $logs->getCollection()->map(fn (AuditLog $log) => [
+                'id' => $log->id, 'time' => $log->created_at->format('d/m/Y H:i:s'),
+                'successful' => $log->successful, 'event' => $log->event, 'module' => $log->module ?: '-',
+                'user' => $log->user?->name ?: 'Sistem/Guest', 'email' => $log->user?->email,
+                'ip' => $log->ip_address ?: '-', 'userAgent' => $log->user_agent ?: '-',
+                'context' => $log->context ?? [], 'fingerprint' => data_get($log->context, 'fingerprint'),
+            ])->values(),
+            'pagination' => ['current' => $logs->currentPage(), 'last' => $logs->lastPage(), 'total' => $logs->total(), 'prev' => $logs->previousPageUrl(), 'next' => $logs->nextPageUrl()],
+            'indexUrl' => route('admin.activity-logs.index'),
+        ]]);
     }
 }

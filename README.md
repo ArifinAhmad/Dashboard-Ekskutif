@@ -1,5 +1,31 @@
 # E-Eksekutif SIMRS
 
+## Redis Cache, Session, dan Queue
+
+Production memakai Redis-first untuk cache SIMRS, distributed lock, session, dan queue. Gunakan DB Redis terpisah: default/lock `0`, cache `1`, session `2`, queue `3`. Default client proyek adalah `predis`; bila memilih `phpredis`, ekstensi PHP `redis` wajib terpasang.
+
+```bash
+php artisan cache:check-redis
+php artisan simrs:warm-dashboard
+php artisan simrs:warm-reports
+php artisan schedule:list
+```
+
+Scheduler menghangatkan dashboard setiap 5 menit dan laporan populer setiap 10 menit. Jalankan scheduler serta queue worker sebagai service terpisah.
+
+## Redis Cache, Session, dan Queue
+
+Production memakai Redis-first untuk cache SIMRS, distributed lock, session, dan queue. Gunakan DB Redis terpisah: default/lock `0`, cache `1`, session `2`, queue `3`. Verifikasi dan warmup dengan:
+
+```bash
+php artisan cache:check-redis
+php artisan simrs:warm-dashboard
+php artisan simrs:warm-reports
+php artisan schedule:list
+```
+
+Scheduler menghangatkan dashboard setiap 5 menit dan laporan populer setiap 10 menit. Jalankan scheduler dan queue worker sebagai service terpisah.
+
 Aplikasi dashboard dan pelaporan manajemen rumah sakit berbasis Laravel 12. Data operasional dibaca dari database Khanza SIMRS melalui koneksi `simrs` yang wajib memiliki privilege `SELECT` saja. Akun, RBAC, audit, session, cache, dan queue disimpan pada database aplikasi terpisah.
 
 ## Fitur yang tersedia

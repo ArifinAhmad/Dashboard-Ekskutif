@@ -33,7 +33,9 @@ class ActivityLogTest extends TestCase
             ->assertOk()
             ->assertSee('system.error')
             ->assertDontSee('dashboard.view')
-            ->assertSee('log-detail-', false);
+            ->assertSee('data-admin-activity-logs-vue-root', false)
+            ->assertSee('data-admin-activity-logs-initial-state', false)
+            ->assertSee('"fingerprint":"abc123"', false);
     }
 
     public function test_error_logger_records_sanitized_server_errors_only(): void

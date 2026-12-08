@@ -13,6 +13,13 @@ if (shellRoot) {
         createApp(AppLayout, { shell }).mount(shellRoot);
     }).catch((error) => { console.error('Vue application shell failed to mount.', error); showVueMountError(shellRoot, 'Periksa koneksi jaringan atau asset deployment.'); });
 }
+const loginRoot = document.querySelector('[data-login-vue-root]');
+if (loginRoot) {
+    Promise.all([import('vue'), import('./components/auth/LoginApp.vue')]).then(([{ createApp }, module]) => {
+        const props = JSON.parse(document.querySelector('[data-login-initial-state]')?.textContent || '{}');
+        createApp(module.default, props).mount(loginRoot);
+    }).catch((error) => { console.error('Vue login failed to mount.', error); showVueMountError(loginRoot, 'Halaman login tidak dapat dijalankan.'); });
+}
 
 const dashboardRoot = document.querySelector('[data-dashboard-vue-root]');
 if (dashboardRoot) {
@@ -46,6 +53,14 @@ if (supportReportRoot) {
     }).catch((error) => { console.error('Vue support report failed to mount.', error); showVueMountError(supportReportRoot, 'Analitik penunjang tidak dapat dijalankan.'); });
 }
 
+const supportOverviewRoot = document.querySelector('[data-support-overview-vue-root]');
+if (supportOverviewRoot) {
+    Promise.all([import('vue'), import('./components/support/SupportOverviewDashboard.vue')]).then(([{ createApp }, module]) => {
+        const props = JSON.parse(document.querySelector('[data-support-overview-initial-state]')?.textContent || '{}');
+        createApp(module.default, props).mount(supportOverviewRoot);
+    }).catch((error) => { console.error('Vue support overview failed to mount.', error); showVueMountError(supportOverviewRoot, 'Dashboard Penunjang tidak dapat dijalankan.'); });
+}
+
 const uppRoot = document.querySelector('[data-upp-vue-root]');
 if (uppRoot) {
     Promise.all([import('vue'), import('./components/FormUpp.vue')]).then(([{ createApp }, { default: FormUpp }]) => {
@@ -53,6 +68,29 @@ if (uppRoot) {
         createApp(FormUpp, props).mount(uppRoot);
     }).catch((error) => console.error('UPP Vue component failed to mount.', error));
 }
+
+const qualityManagementRoot = document.querySelector('[data-quality-management-vue-root]');
+if (qualityManagementRoot) {
+    Promise.all([import('vue'), import('./components/quality/QualityManagementApp.vue')]).then(([{ createApp }, module]) => {
+        const props = JSON.parse(document.querySelector('[data-quality-management-initial-state]')?.textContent || '{}');
+        createApp(module.default, props).mount(qualityManagementRoot);
+    }).catch((error) => { console.error('Vue quality management failed to mount.', error); showVueMountError(qualityManagementRoot, 'Halaman input mutu tidak dapat dijalankan.'); });
+}
+
+const adminMounts = [
+    ['[data-admin-access-vue-root]', '[data-admin-access-initial-state]', () => import('./components/admin/AdminAccessApp.vue')],
+    ['[data-admin-branding-vue-root]', '[data-admin-branding-initial-state]', () => import('./components/admin/AdminBrandingApp.vue')],
+    ['[data-admin-dashboard-settings-vue-root]', '[data-admin-dashboard-settings-initial-state]', () => import('./components/admin/AdminDashboardSettingsApp.vue')],
+    ['[data-admin-activity-logs-vue-root]', '[data-admin-activity-logs-initial-state]', () => import('./components/admin/AdminActivityLogsApp.vue')],
+];
+adminMounts.forEach(([rootSelector, stateSelector, loader]) => {
+    const root = document.querySelector(rootSelector);
+    if (!root) return;
+    Promise.all([import('vue'), loader()]).then(([{ createApp }, module]) => {
+        const props = JSON.parse(document.querySelector(stateSelector)?.textContent || '{}');
+        createApp(module.default, props).mount(root);
+    }).catch((error) => { console.error('Vue administration page failed to mount.', error); showVueMountError(root, 'Halaman administrasi tidak dapat dijalankan.'); });
+});
 
 const sidebar = document.querySelector('#sidebar');
 const menuButton = document.querySelector('[data-menu-toggle]');
@@ -373,26 +411,15 @@ document.querySelectorAll('[data-load-more-table]').forEach((container) => {
     });
 });
 
-const normalizeRegion = (value) => String(value ?? '')
-    .toUpperCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\b(KABUPATEN|KAB\.?|ADMINISTRASI)\b/g, '')
-    .replace(/[^A-Z0-9]/g, '');
-
-const ntbRegions = new Set([
-    'BIMA', 'KOTABIMA', 'DOMPU', 'KOTAMATARAM', 'LOMBOKBARAT',
-    'LOMBOKTENGAH', 'LOMBOKTIMUR', 'LOMBOKUTARA', 'SUMBAWA', 'SUMBAWABARAT',
-]);
-
 const loadPatientMap = async (element) => {
     element.innerHTML = '<div class="map-loading">Memuat modul peta...</div>';
     let L;
-    let ntbDistrictsUrl;
+    let resolveNtbRegionKey;
+    let loadNtbGeoJson;
     try {
-        [{ default: L }, { default: ntbDistrictsUrl }] = await Promise.all([
+        [{ default: L }, { resolveNtbRegionKey, loadNtbGeoJson }] = await Promise.all([
             import('leaflet'),
-            import('./maps/ntb-adm2.geojson?url'),
+            import('./maps/ntbRegions'),
             import('leaflet/dist/leaflet.css'),
         ]);
     } catch {
@@ -402,27 +429,23 @@ const loadPatientMap = async (element) => {
     const areas = JSON.parse(element.dataset.areas || '[]');
     const patients = new Map();
     areas.forEach((area) => {
-        let key = normalizeRegion(area.name);
-        if (key === 'MATARAM') key = 'KOTAMATARAM';
+        const key = resolveNtbRegionKey(area.name);
+        if (!key) return;
         patients.set(key, (patients.get(key) ?? 0) + (Number(area.total) || 0));
     });
     element.innerHTML = '<div class="map-loading">Memuat batas wilayah...</div>';
     let geojson;
     try {
-        geojson = await fetch(ntbDistrictsUrl).then((response) => {
-            if (!response.ok) throw new Error('GeoJSON unavailable');
-            return response.json();
-        });
+        geojson = await loadNtbGeoJson();
     } catch {
         element.innerHTML = '<div class="map-loading error">Peta wilayah tidak dapat dimuat.</div>';
         return;
     }
     element.innerHTML = '';
-    geojson.features = geojson.features.filter((feature) => ntbRegions.has(normalizeRegion(feature.properties?.shapeName)));
-    const maximum = Math.max(1, ...geojson.features.map((feature) => patients.get(normalizeRegion(feature.properties?.shapeName)) ?? 0));
+    const maximum = Math.max(1, ...geojson.features.map((feature) => patients.get(resolveNtbRegionKey(feature.properties?.shapeName)) ?? 0));
     const palette = ['#dfeee5', '#c8e7d2', '#99d4af', '#52b47c', '#148454', '#f2a044', '#df7322'];
     const map = L.map(element, { attributionControl: false, minZoom: 7, maxZoom: 12, zoomControl: true });
-    const totalFor = (feature) => patients.get(normalizeRegion(feature.properties?.shapeName)) ?? 0;
+    const totalFor = (feature) => patients.get(resolveNtbRegionKey(feature.properties?.shapeName)) ?? 0;
     const colorFor = (total) => {
         if (!total) return palette[0];
         const index = Math.min(palette.length - 1, Math.max(1, Math.ceil(total / maximum * (palette.length - 1))));

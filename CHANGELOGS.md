@@ -8,6 +8,23 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ### Added
 
+- Dashboard Rawat Jalan dan Rawat Inap menambahkan kelompok umur, pendidikan, pekerjaan, geografis, serta peta sederhana kabupaten/kota berbasis kunjungan unik.
+
+- Dashboard Ringkasan Penunjang menggabungkan kartu farmasi, laboratorium, radiologi, distribusi obat, dan akses detail dalam satu Vue island.
+- Dashboard Penunjang disederhanakan menjadi satu panel Visualisasi Penunjang bertab dan satu panel daftar 10 obat terbanyak diberikan ke pasien; grid kartu submenu di bawah dihapus.
+- Sisa stok/nilai aset menampilkan lokasi/depo, stok, harga dasar, dan nilai aset per item-lokasi; darurat stok dan expiry juga menampilkan lokasi terkait.
+- Rawat Jalan menambahkan Estimasi Pendapatan Pasien Umum per komponen pemeriksaan berdasarkan kode penjamin terkonfigurasi.
+- Pelayanan Per Perujuk menambahkan kategori Datang Sendiri untuk kunjungan tanpa record `rujuk_masuk`.
+
+- Seluruh delapan laporan submenu Kendali Mutu & Biaya memakai dashboard Vue interaktif dengan KPI, preset periode, tab section, grafik, daftar ranking, empty/loading state, dan ekspor permission-aware.
+- Empat submenu input mutu (Indikator Mutu Nasional, IKM, SPKP, SPAK) memakai komponen Vue reusable untuk filter, KPI, tabel, form modal, hitung skala, status target, dan CRUD; UPP tetap menggunakan Vue khususnya.
+
+- Pelayanan Per Perujuk mengelompokkan asal rujukan menjadi Puskesmas, Klinik, Rumah Sakit, dan Lainnya dengan normalisasi alias wilayah NTB serta hitungan `no_rawat` unik.
+
+- Redis cache coordinator untuk dashboard/laporan dengan distributed lock, kompresi payload, fallback store, warmup menu populer, serta koneksi session/queue terpisah.
+
+- Redis cache coordinator untuk dashboard/laporan dengan distributed lock, kompresi payload, fallback store, warmup menu populer, serta koneksi session/queue terpisah.
+
 - Dokumentasi fondasi proyek untuk agen pengembang, memori fakta, changelog, devlog, release runbook, arsitektur, kemampuan tim, template kerja, panduan pengguna, dan keamanan.
 - Guardrail dokumenter untuk memisahkan database aplikasi read-write dari koneksi Khanza SIMRS read-only.
 - Baseline tata kelola keamanan yang memetakan tema ISO/IEC 27001:2022, panduan ISO/IEC 27002:2022, dan OWASP Top 10 2021 ke kontrol aplikasi.
@@ -23,6 +40,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ### Changed
 
+- Data geografis pasien pada Dashboard Rawat Jalan, Rawat Inap, serta layanan dashboard SIMRS kini menormalkan dan menggabungkan variasi nama/singkatan wilayah (seperti `Mataram`/`Kota Mataram` menjadi `Kota Mataram`, `lotim`/`Kab. Lombok Timur`/`Lombok Timur` menjadi `Lombok Timur`, `lobar`, `loteng`, `klu`, `ksb`, dan prefiks kabupaten/kota lain) sebelum diagregasi, serta divisualisasikan dengan peta choropleth interaktif NTB berbasis GeoJSON lokal (`PatientGeographyMap`).
 - Locale aplikasi menggunakan Bahasa Indonesia dan zona waktu `Asia/Jakarta`.
 - Cache dashboard SIMRS memakai TTL lima menit, default Redis, dan warming terjadwal setiap lima menit untuk mengurangi query sinkron berulang.
 - Agregasi pergerakan rawat inap dashboard menggunakan satu query terikat, bukan empat subquery terpisah.
@@ -83,6 +101,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 - Rawat Jalan, Rawat Inap, dan IGD memakai satu panel analitik bertab; hanya tab aktif yang menampilkan grafik dan daftar ranking sehingga halaman lebih ringkas.
 - Radiologi dan laporan penunjang lain memakai pola tab yang sama: tab section di atas, grafik di kiri, serta daftar data/ranking di kanan.
 - Tab visualisasi Rawat Jalan, Rawat Inap, dan IGD memakai layout wrap biasa tanpa scroll horizontal; seluruh grafik pelayanan distandarkan menjadi area-line chart.
+- Seluruh menu Administrasi (`Pengguna & Role`, `Branding Aplikasi`, `Pengaturan Dashboard`, dan `Log Aktivitas & Error`) dimigrasikan ke Vue island yang responsif dengan tabel, filter, form, modal, preview, dan detail interaktif.
 
 ### Deprecated
 
@@ -90,9 +109,19 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ### Removed
 
+- Radiologi dihapus dari grup Penunjang dan tetap tersedia pada grup Pelayanan.
+
+- Submenu Inventori Nonmedis dan Inventori Dapur dihapus dari katalog Penunjang.
+
 - Belum ada.
 
 ### Fixed
+
+- Login dimigrasikan ke Vue.js dengan layout responsif, toggle password, loading state, remember-me, dan payload aman tanpa password.
+- Grafik dashboard utama dan Penunjang menampilkan angka langsung melalui data labels; grafik Penunjang distandarkan menjadi line chart.
+- Laporan Obat per Poli/Dokter memakai SQL alias valid, agregasi status Ralan/Ranap yang null-safe, dan object section yang tidak saling termutasi.
+- Laporan Obat per Poli/Dokter tidak lagi membuat alias SQL dari ekspresi status; agregasi Ralan/Ranap kini valid, null-safe, dan tidak memutasi object antar-section.
+- Login memakai Vue island responsif; grafik dashboard dan Penunjang menampilkan angka langsung, dan grafik Penunjang distandarkan menjadi line chart.
 
 - Menu laporan kini tetap menampilkan seluruh katalog untuk super-admin; laporan yang belum memiliki query diberi label `Roadmap` dan tidak disamarkan sebagai data tersedia.
 - Database pengujian dipisahkan ke SQLite in-memory agar `RefreshDatabase` tidak lagi menghapus role atau akun pada database development.

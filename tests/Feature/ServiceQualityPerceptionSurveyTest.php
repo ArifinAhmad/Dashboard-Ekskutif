@@ -65,23 +65,18 @@ class ServiceQualityPerceptionSurveyTest extends TestCase
 
         $this->actingAs($user)->get('/indikator-mutu/spkp?year=2026')
             ->assertOk()
-            ->assertSee('SURVEI PERSEPSI KUALITAS PELAYANAN (SPKP)', false)
-            ->assertSeeInOrder(['1. Tahun', '2. Periode', '3. Capaian (100)', '4. Capaian (Skala 4)', '5. Jml. Responden', 'Simpan'])
-            ->assertSee('Triwulan I')->assertSee('Triwulan II')->assertSee('Triwulan III')->assertSee('Triwulan IV')
-            ->assertSee('data-scale-result', false)
-            ->assertSee('readonly', false)
-            ->assertSee('Edit')->assertSee('Hapus');
+            ->assertSee('data-quality-management-vue-root', false)
+            ->assertSee('"surveyType":"spkp"', false)
+            ->assertSee('"achievement_100":75', false);
     }
 
     public function test_saved_spkp_is_listed_in_table_with_modal_edit_actions(): void
     {
         $survey = ServiceQualityPerceptionSurvey::query()->create(['year' => 2026, 'quarter' => 3, 'achievement_100' => 85, 'respondents' => 90]);
         $this->actingAs($this->qualityManager())->get('/indikator-mutu/spkp?year=2026')
-            ->assertOk()->assertSee('quality-data-table', false)
-            ->assertSeeInOrder(['Tahun', 'Periode', 'Capaian (100)', 'Skala 4', 'Responden', 'Aksi'])
-            ->assertSee('data-modal-open="edit-spkp-'.$survey->id.'"', false);
+            ->assertOk()->assertSee('"id":'.$survey->id, false)->assertSee('"updateUrl":', false);
         $this->actingAs($this->qualityManager())->get('/indikator-mutu/spkp?year=2026')
-            ->assertSee('data-modal-open="create-spkp"', false)->assertSee('Tambah Data');
+            ->assertSee('data-quality-management-initial-state', false)->assertSee('"storeUrl":', false);
     }
 
     public function test_spkp_result_is_visible_on_main_dashboard(): void

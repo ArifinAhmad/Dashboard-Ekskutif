@@ -44,7 +44,7 @@ class ReportController extends Controller
         $administrativeReport = in_array($module, ['kasir', 'keuangan'], true)
             && in_array($report, ['pembayaran-cara-bayar', 'pendapatan-cara-bayar', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
         $supportReport = ($module === 'pelayanan' && in_array($report, ['laboratorium', 'radiologi'], true))
-            || in_array($module, ['farmasi', 'nonmedis', 'dapur'], true);
+            || in_array($module, ['farmasi', 'nonmedis', 'dapur', 'mutu'], true);
         $vueReport = $summaryCardReport || $administrativeReport || $supportReport;
         if ($connected && $implemented && ! $vueReport && ($reportConfig['presentation'] ?? 'table') !== 'chart') {
             $result['sections'] = $this->paginateSections($result['sections'], $request->query());
@@ -228,12 +228,15 @@ class ReportController extends Controller
     {
         $palette = ['#0d9488', '#6366f1', '#f43f5e', '#3b82f6', '#f59e0b', '#06b6d4', '#a855f7', '#84cc16'];
         $previousSections = collect($previousResult['sections'] ?? [])->keyBy('title');
-        $sections = collect($result['sections'] ?? [])->map(function (array $section, int $index) use ($palette, $previousSections): array {
+        $sections = collect($result['sections'] ?? [])->map(function (array $section, int $index) use ($module, $palette, $previousSections, $report): array {
             $rows = collect($section['rows']);
             $formats = collect($section['formats'] ?? []);
             $numericKeys = $formats->filter(fn ($format) => in_array($format, ['number', 'currency'], true))->keys();
             if ($numericKeys->isEmpty()) {
                 $numericKeys = collect(array_keys($section['columns']))->filter(fn (string $key) => $rows->contains(fn ($row) => is_numeric(data_get($row, $key))));
+            }
+            if ($module === 'pelayanan' && $report === 'rawat-inap' && $numericKeys->isNotEmpty()) {
+                $rows = $rows->filter(fn ($row) => $numericKeys->contains(fn (string $key) => (float) data_get($row, $key, 0) != 0.0))->values();
             }
             $categoryKeys = collect(array_keys($section['columns']))->reject(fn (string $key) => $numericKeys->contains($key));
             $seriesKeys = $numericKeys->count() > 1 ? $numericKeys->reject(fn (string $key) => $key === 'total') : $numericKeys;
@@ -283,7 +286,9 @@ class ReportController extends Controller
             'connected' => $connected,
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
-            'summary' => $result['summary'] ?? [],
+            'summary' => $report === 'rawat-inap'
+                ? collect($result['summary'] ?? [])->filter(fn ($value) => (float) $value != 0.0)->all()
+                : ($result['summary'] ?? []),
             'sections' => $sections,
             'routes' => [
                 'show' => route('reports.show', [$module, $report]),
@@ -332,7 +337,7 @@ class ReportController extends Controller
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'summary' => $result['summary'] ?? [],
-            'sections' => collect($result['sections'] ?? [])->map(function (array $section) use ($monthKeys): array {
+            'sections' => collect($result['sections'] ?? [])->map(function (array $section) use ($monthKeys, $report): array {
                 $columns = $section['columns'];
                 $formats = $section['formats'] ?? [];
                 $numericKeys = collect(array_keys($columns))->filter(fn (string $key) => in_array($formats[$key] ?? null, ['number', 'currency'], true));
@@ -347,6 +352,9 @@ class ReportController extends Controller
                 $chartKeys = $monthly
                     ? $monthKeys
                     : $numericKeys->reject(fn (string $key) => in_array($key, ['harga', 'dasar'], true))->take(4)->values();
+                if (in_array($report, ['pemberian-obat', 'obat-per-poli', 'obat-per-dokter'], true) && $numericKeys->contains('jumlah')) {
+                    $chartKeys = collect(['jumlah']);
+                }
 
                 return [
                     'title' => $section['title'],

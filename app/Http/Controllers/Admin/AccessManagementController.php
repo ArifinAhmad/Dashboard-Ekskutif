@@ -21,11 +21,33 @@ class AccessManagementController extends Controller
 {
     public function index(): View
     {
-        return view('admin.access.index', [
-            'users' => User::query()->with('roles.permissions')->orderBy('name')->get(),
-            'roles' => Role::query()->with('permissions')->withCount('users')->orderBy('label')->get(),
-            'permissions' => Permission::query()->orderBy('label')->get(),
-        ]);
+        $users = User::query()->with('roles.permissions')->orderBy('name')->get();
+        $roles = Role::query()->with('permissions')->withCount('users')->orderBy('label')->get();
+        $permissions = Permission::query()->orderBy('label')->get();
+
+        return view('admin.access.index', ['accessInitialState' => [
+            'csrf' => csrf_token(),
+            'currentUserId' => auth()->id(),
+            'users' => $users->map(fn (User $user) => [
+                'id' => $user->id, 'name' => $user->name, 'email' => $user->email,
+                'active' => $user->is_active, 'superAdmin' => $user->isSuperAdmin(),
+                'roleIds' => $user->roles->pluck('id')->all(),
+                'roles' => $user->roles->pluck('label')->all(),
+                'updateUrl' => route('admin.users.access.update', $user),
+                'deleteUrl' => route('admin.users.destroy', $user),
+            ])->values(),
+            'roles' => $roles->map(fn (Role $role) => [
+                'id' => $role->id, 'name' => $role->name, 'label' => $role->label,
+                'system' => $role->name === 'super-admin', 'usersCount' => $role->users_count,
+                'permissionIds' => $role->permissions->pluck('id')->all(),
+                'permissionsCount' => $role->name === 'super-admin' ? $permissions->count() : $role->permissions->count(),
+                'updateUrl' => route('admin.roles.update', $role),
+                'deleteUrl' => route('admin.roles.destroy', $role),
+            ])->values(),
+            'permissions' => $permissions->map(fn (Permission $permission) => ['id' => $permission->id, 'name' => $permission->name, 'label' => $permission->label])->values(),
+            'routes' => ['storeUser' => route('admin.users.store'), 'storeRole' => route('admin.roles.store')],
+            'errors' => session('errors')?->all() ?? [],
+        ]]);
     }
 
     public function storeUser(StoreUserRequest $request, AuditService $audit): RedirectResponse

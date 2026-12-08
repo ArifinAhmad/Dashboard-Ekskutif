@@ -3,8 +3,6 @@
 namespace App\Services\Simrs;
 
 use Carbon\CarbonImmutable;
-use Illuminate\Contracts\Cache\Repository;
-use Illuminate\Support\Facades\Cache;
 
 class ReportManager
 {
@@ -15,65 +13,37 @@ class ReportManager
         private FinanceReport $finance,
         private QualityReport $quality,
         private CashierReport $cashier,
+        private SimrsCache $cache,
     ) {}
 
     public function get(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        $cache = $this->cache();
         $key = $this->cacheKey($module, $report, $from, $to);
-        $cached = $cache->get($key);
-        if (is_array($cached)) {
-            $cached['_cache']['hit'] = true;
-
-            return $cached;
-        }
-
-        $lock = $cache->lock($key.':lock', 120);
-        if ($lock->get()) {
-            try {
-                $cached = $cache->get($key);
-                if (is_array($cached)) {
-                    $cached['_cache']['hit'] = true;
-
-                    return $cached;
-                }
-
-                return $this->resolveAndCache($cache, $key, $module, $report, $from, $to);
-            } finally {
-                $lock->release();
-            }
-        }
-
-        return $lock->block(15, function () use ($cache, $key, $module, $report, $from, $to): array {
-            $cached = $cache->get($key);
-
-            return is_array($cached) ? array_replace_recursive($cached, ['_cache' => ['hit' => true]]) : $this->resolveAndCache($cache, $key, $module, $report, $from, $to);
-        });
-    }
-
-    private function resolveAndCache(Repository $cache, string $key, string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): array
-    {
         $ttl = $this->ttl($to);
-        $result = $this->resolve($module, $report, $from, $to);
-        $result['_cache'] = [
-            'hit' => false,
-            'stored_at' => now()->toIso8601String(),
-            'expires_at' => now()->addSeconds($ttl)->toIso8601String(),
-            'ttl' => $ttl,
-        ];
-        $cache->put($key, $result, $ttl);
+        [$result, $hit] = $this->cache->rememberWithHit($key, $ttl, function () use ($module, $report, $from, $to, $ttl): array {
+            $result = $this->resolve($module, $report, $from, $to);
+            $result['_cache'] = [
+                'hit' => false,
+                'stored_at' => now()->toIso8601String(),
+                'expires_at' => now()->addSeconds($ttl)->toIso8601String(),
+                'ttl' => $ttl,
+            ];
+
+            return $result;
+        });
+        $result['_cache']['hit'] = $hit;
 
         return $result;
     }
 
     public function forget(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): void
     {
-        $this->cache()->forget($this->cacheKey($module, $report, $from, $to));
+        $this->cache->forget($this->cacheKey($module, $report, $from, $to));
     }
 
     public function has(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): bool
     {
-        return $this->cache()->has($this->cacheKey($module, $report, $from, $to));
+        return $this->cache->has($this->cacheKey($module, $report, $from, $to));
     }
 
     private function resolve(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): array
@@ -89,15 +59,10 @@ class ReportManager
         };
     }
 
-    private function cache(): Repository
-    {
-        return Cache::store(config('simrs.cache_store'));
-    }
-
     private function cacheKey(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): string
     {
         return implode(':', [
-            'simrs', 'report', 'schema-v4', config('simrs.report_cache_version'),
+            'simrs', 'report', 'schema-v10', config('simrs.report_cache_version'),
             $module, $report, $from->toDateString(), $to->toDateString(),
         ]);
     }

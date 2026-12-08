@@ -91,14 +91,9 @@ class NationalQualityIndicatorTest extends TestCase
         $this->actingAs($this->qualityManager())
             ->get('/indikator-mutu?period=2026-11')
             ->assertOk()
-            ->assertSee('imn-form-vertical', false)
-            ->assertSee('data-modal-open="create-imn"', false)
-            ->assertSee('id="create-imn"', false)
-            ->assertSee('Tambah Data')
-            ->assertSeeInOrder([
-                '1. Periode', '2. Kode Indikator', '3. Nama Indikator', '4. Numerator',
-                '5. Denominator', '6. Target (%)', '7. Arah Target', '8. Catatan', 'Simpan Indikator',
-            ]);
+            ->assertSee('data-quality-management-vue-root', false)
+            ->assertSee('"mode":"indicator"', false)
+            ->assertSee('"storeUrl":', false);
     }
 
     public function test_saved_indicators_are_listed_in_table_with_modal_edit_actions(): void
@@ -110,19 +105,18 @@ class NationalQualityIndicatorTest extends TestCase
 
         $this->actingAs($this->qualityManager())->get('/indikator-mutu?period=2026-11')
             ->assertOk()
-            ->assertSee('quality-data-table', false)
-            ->assertSeeInOrder(['Periode', 'Kode', 'Nama Indikator', 'Numerator', 'Denominator', 'Capaian', 'Target', 'Status', 'Aksi'])
+            ->assertSee('"id":'.$indicator->id, false)
             ->assertSee('Kepatuhan Penggunaan APD')
-            ->assertSee('data-modal-open="edit-imn-'.$indicator->id.'"', false)
-            ->assertSee('Edit')->assertSee('Hapus');
+            ->assertSee('"target_met":', false);
     }
 
     public function test_invalid_create_reopens_input_popup(): void
     {
         $this->actingAs($this->qualityManager())->from('/indikator-mutu')->post('/indikator-mutu', [])->assertRedirect('/indikator-mutu');
         $this->actingAs($this->qualityManager())->get('/indikator-mutu')
-            ->assertSee('id="create-imn"', false)
-            ->assertSee('data-modal-auto-open', false);
+            ->assertSee('data-quality-management-vue-root', false)
+            ->assertSee('The period field is required.', false)
+            ->assertSee('"errors":', false);
     }
 
     public function test_successful_save_shows_global_success_popup(): void

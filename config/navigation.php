@@ -16,8 +16,6 @@ return [
                 'only' => ['laboratorium'],
             ],
             'farmasi' => [],
-            'nonmedis' => [],
-            'dapur' => [],
         ],
     ],
     'tata-usaha' => [

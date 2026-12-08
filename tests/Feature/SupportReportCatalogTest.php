@@ -23,8 +23,8 @@ class SupportReportCatalogTest extends TestCase
             'sisa-stok', 'darurat-stok', 'kedaluwarsa', 'hibah', 'penjualan', 'pemberian-obat',
             'stok-keluar', 'retur-pasien', 'obat-per-poli', 'obat-per-dokter', 'vendor-bulanan',
         ], array_keys(config('reports.farmasi.reports')));
-        $this->assertSame(['sisa-stok', 'hibah', 'stok-keluar', 'vendor-bulanan'], array_keys(config('reports.nonmedis.reports')));
-        $this->assertSame(['sisa-stok', 'hibah', 'stok-keluar', 'vendor-bulanan'], array_keys(config('reports.dapur.reports')));
+        $this->assertNull(config('reports.nonmedis'));
+        $this->assertNull(config('reports.dapur'));
     }
 
     public function test_radiology_is_in_service_navigation_and_uses_support_vue_dashboard(): void
@@ -133,10 +133,11 @@ class SupportReportCatalogTest extends TestCase
         $support = collect($shell['groups'])->firstWhere('key', 'penunjang');
 
         $this->assertEqualsCanonicalizing(
-            ['Pelayanan', 'Inventori Farmasi', 'Inventori Nonmedis', 'Inventori Dapur'],
+            ['Pelayanan', 'Inventori Farmasi', 'Penunjang'],
             collect($support['items'])->pluck('moduleLabel')->unique()->values()->all(),
         );
-        $this->assertSame(3, collect($support['items'])->where('label', 'Sisa Stok & Nilai Aset')->count());
+        $this->assertSame(1, collect($support['items'])->where('label', 'Sisa Stok & Nilai Aset')->count());
+        $this->assertSame(1, collect($support['items'])->where('label', 'Dashboard Penunjang')->count());
     }
 
     private function userWithPermissions(array $permissionNames): User
