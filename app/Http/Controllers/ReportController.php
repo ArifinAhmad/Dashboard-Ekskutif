@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ReportFilterRequest;
 use App\Services\AuditService;
 use App\Services\BrandingService;
+use App\Services\DashboardCacheService;
+use App\Services\IncrementalCacheService;
 use App\Services\ReportExcelService;
 use App\Services\Simrs\ReadOnlySimrs;
 use App\Services\Simrs\ReportManager;
@@ -43,23 +45,43 @@ class ReportController extends Controller
         if ($connected && $implemented && ! $vueReport && ($reportConfig['presentation'] ?? 'table') !== 'chart') {
             $result['sections'] = $this->paginateSections($result['sections'], $request->query());
         }
-        $serviceReportInitialState = $summaryCardReport ? $this->serviceReportPayload(
-            $request,
-            $module,
-            $report,
-            $reportConfig,
-            $from,
-            $to,
-            $connected,
-            $result,
-            $previousResult,
-        ) : null;
-        $administrativeReportInitialState = $administrativeReport ? $this->administrativeReportPayload(
-            $request, $module, $report, $moduleConfig, $reportConfig, $from, $to, $connected, $result,
-        ) : null;
-        $supportReportInitialState = $supportReport ? $this->supportReportPayload(
-            $request, $module, $report, $moduleConfig, $reportConfig, $from, $to, $connected, $result,
-        ) : null;
+
+        $canExport = $request->user()->hasPermission('report.export');
+        $serviceReportInitialState = null;
+        $administrativeReportInitialState = null;
+        $supportReportInitialState = null;
+
+        if ($vueReport) {
+            $dashboardCache = app(DashboardCacheService::class);
+            $rev = app(IncrementalCacheService::class)->moduleRevision($module);
+            $payloadKey = implode(':', [
+                $module, $report, $from->toDateString(), $to->toDateString(),
+                'c'.(int) $connected, 'e'.(int) $canExport, "rev-{$rev}",
+            ]);
+            if ($request->boolean('refresh')) {
+                $dashboardCache->forget('report_payload', $payloadKey);
+            }
+
+            $freshTtl = (int) config('simrs.cache_ttl', 600);
+            $staleTtl = max($freshTtl, (int) config('simrs.cache_stale_ttl', 3600));
+            $buildVuePayload = function () use ($administrativeReport, $connected, $from, $module, $moduleConfig, $previousResult, $report, $reportConfig, $request, $result, $summaryCardReport, $supportReport, $to): array {
+                return [
+                    'service' => $summaryCardReport ? $this->serviceReportPayload($request, $module, $report, $reportConfig, $from, $to, $connected, $result, $previousResult) : null,
+                    'administrative' => $administrativeReport ? $this->administrativeReportPayload($request, $module, $report, $moduleConfig, $reportConfig, $from, $to, $connected, $result) : null,
+                    'support' => $supportReport ? $this->supportReportPayload($request, $module, $report, $moduleConfig, $reportConfig, $from, $to, $connected, $result) : null,
+                ];
+            };
+
+            if ($connected && $implemented) {
+                [$compiled] = $dashboardCache->rememberSwr('report_payload', $payloadKey, $freshTtl, $staleTtl, $buildVuePayload);
+            } else {
+                $compiled = $buildVuePayload();
+            }
+
+            $serviceReportInitialState = $compiled['service'];
+            $administrativeReportInitialState = $compiled['administrative'];
+            $supportReportInitialState = $compiled['support'];
+        }
         $audit->record($request, 'report.view', $module, compact('report', 'from', 'to', 'implemented'));
 
         return response()->view('reports.show', compact('module', 'report', 'moduleConfig', 'reportConfig', 'from', 'to', 'connected', 'implemented', 'result', 'previousResult', 'serviceReportInitialState', 'administrativeReportInitialState', 'supportReportInitialState'))

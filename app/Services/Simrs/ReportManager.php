@@ -35,10 +35,12 @@ class ReportManager
             return $cached;
         }
         $ttl = $this->ttl($to);
-        [$result, $hit] = $this->cache->rememberWithHit($key, $ttl, function () use ($module, $report, $from, $to, $ttl): array {
+        $staleTtl = max($ttl * 4, (int) config('simrs.cache_stale_ttl', 3600));
+        [$result, $hit, $stale] = $this->cache->rememberStaleWhileRevalidate($key, $ttl, $staleTtl, function () use ($module, $report, $from, $to, $ttl): array {
             $result = $this->resolve($module, $report, $from, $to);
             $result['_cache'] = [
                 'hit' => false,
+                'stale' => false,
                 'stored_at' => now()->toIso8601String(),
                 'expires_at' => now()->addSeconds($ttl)->toIso8601String(),
                 'ttl' => $ttl,
@@ -47,6 +49,7 @@ class ReportManager
             return $result;
         });
         $result['_cache']['hit'] = $hit;
+        $result['_cache']['stale'] = $stale;
         $this->requestCache[$key] = $result;
 
         return $result;

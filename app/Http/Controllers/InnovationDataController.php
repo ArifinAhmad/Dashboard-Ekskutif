@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\InnovationRecordRequest;
 use App\Services\AuditService;
+use App\Services\DashboardCacheService;
 use App\Services\InnovationCatalog;
 use App\Services\ReportExcelService;
 use Carbon\CarbonImmutable;
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class InnovationDataController extends Controller
 {
-    public function __construct(private InnovationCatalog $catalog) {}
+    public function __construct(private InnovationCatalog $catalog, private DashboardCacheService $dashboardCache) {}
 
     public function index(Request $request, string $type): View
     {
@@ -25,58 +26,69 @@ class InnovationDataController extends Controller
         ]);
         $selectedYear = isset($validated['year']) ? (int) $validated['year'] : null;
 
-        $availableYears = $modelClass::query()
-            ->select('tahun')
-            ->distinct()
-            ->orderByDesc('tahun')
-            ->pluck('tahun')
-            ->map(fn ($year) => (int) $year)
-            ->values();
+        $cachedData = $this->dashboardCache->remember('innovation', "index:{$type}:y".($selectedYear ?? 'all'), function () use ($definition, $modelClass, $selectedYear, $type): array {
+            $availableYears = $modelClass::query()
+                ->select('tahun')
+                ->distinct()
+                ->orderByDesc('tahun')
+                ->pluck('tahun')
+                ->map(fn ($year) => (int) $year)
+                ->values()
+                ->all();
 
-        $allExistingPeriods = $modelClass::query()
-            ->select(['id', 'tahun', 'periode'])
-            ->orderBy('tahun')
-            ->orderBy('periode')
-            ->get()
-            ->map(fn ($row) => [
-                'id' => (int) $row->id,
-                'tahun' => (int) $row->tahun,
-                'periode' => (string) $row->periode,
-            ])
-            ->values();
-
-        $records = $modelClass::query()
-            ->when($selectedYear !== null, fn ($query) => $query->where('tahun', $selectedYear))
-            ->orderBy('tahun')
-            ->orderBy('id')
-            ->get()
-            ->map(function ($row) use ($type, $definition) {
-                $data = [
+            $allExistingPeriods = $modelClass::query()
+                ->select(['id', 'tahun', 'periode'])
+                ->orderBy('tahun')
+                ->orderBy('periode')
+                ->get()
+                ->map(fn ($row) => [
                     'id' => (int) $row->id,
                     'tahun' => (int) $row->tahun,
                     'periode' => (string) $row->periode,
-                    'periodLabel' => $row->periode === 'Tahunan' ? (string) $row->tahun : "{$row->periode} {$row->tahun}",
-                    'updateUrl' => route('innovations.update', [$type, $row->id]),
-                    'deleteUrl' => route('innovations.destroy', [$type, $row->id]),
-                ];
+                ])
+                ->values()
+                ->all();
 
-                foreach ($definition['numericFields'] as $field) {
-                    $value = $row->{$field};
-                    $data[$field] = $value === null ? null : (int) $value;
-                }
+            $records = $modelClass::query()
+                ->when($selectedYear !== null, fn ($query) => $query->where('tahun', $selectedYear))
+                ->orderBy('tahun')
+                ->orderBy('id')
+                ->get()
+                ->map(function ($row) use ($type, $definition) {
+                    $data = [
+                        'id' => (int) $row->id,
+                        'tahun' => (int) $row->tahun,
+                        'periode' => (string) $row->periode,
+                        'periodLabel' => $row->periode === 'Tahunan' ? (string) $row->tahun : "{$row->periode} {$row->tahun}",
+                        'updateUrl' => route('innovations.update', [$type, $row->id]),
+                        'deleteUrl' => route('innovations.destroy', [$type, $row->id]),
+                    ];
 
-                return $data;
-            })
-            ->values();
+                    foreach ($definition['numericFields'] as $field) {
+                        $value = $row->{$field};
+                        $data[$field] = $value === null ? null : (int) $value;
+                    }
+
+                    return $data;
+                })
+                ->values()
+                ->all();
+
+            return [
+                'availableYears' => $availableYears,
+                'existingPeriods' => $allExistingPeriods,
+                'rows' => $records,
+            ];
+        });
 
         $innovationState = [
             'type' => $type,
             'title' => $definition['title'],
             'subtitle' => $definition['subtitle'],
             'selectedYear' => $selectedYear,
-            'availableYears' => $availableYears,
-            'existingPeriods' => $allExistingPeriods,
-            'rows' => $records,
+            'availableYears' => $cachedData['availableYears'],
+            'existingPeriods' => $cachedData['existingPeriods'],
+            'rows' => $cachedData['rows'],
             'routes' => [
                 'index' => route('innovations.index', $type),
                 'store' => route('innovations.store', $type),
@@ -103,6 +115,7 @@ class InnovationDataController extends Controller
             'created_by' => $request->user()->id,
             'updated_by' => $request->user()->id,
         ]);
+        $this->dashboardCache->invalidate('innovation');
 
         $audit->record($request, "innovation.{$type}.created", 'innovation', [
             'record_id' => $record->id,
@@ -121,6 +134,7 @@ class InnovationDataController extends Controller
         $model->update($request->validated() + [
             'updated_by' => $request->user()->id,
         ]);
+        $this->dashboardCache->invalidate('innovation');
 
         $audit->record($request, "innovation.{$type}.updated", 'innovation', [
             'record_id' => $model->id,
@@ -142,6 +156,7 @@ class InnovationDataController extends Controller
             'periode' => $model->periode,
         ];
         $model->delete();
+        $this->dashboardCache->invalidate('innovation');
 
         $audit->record($request, "innovation.{$type}.deleted", 'innovation', $context);
 

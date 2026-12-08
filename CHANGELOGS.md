@@ -8,6 +8,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ### Added
 
+- Arsitektur **Unified Dashboard Redis/Cache (Stale-While-Revalidate + Domain Versioning + Pre-Warming)** diterapkan seragam ke seluruh dashboard aplikasi (`Dashboard Utama`, `Pelayanan: Rawat Jalan/Rawat Inap/IGD/Lab/Radiologi`, `Dashboard Penunjang`, `Farmasi`, `Mutu`, `Tata Usaha`, `Keuangan`, `Input Mutu: IMN/IKM/SPKP/SPAK/UPP`, dan `Input Data Inovasi`) melalui `SimrsCache::rememberStaleWhileRevalidate()`, `DashboardCacheService`, serta command terjadwal `simrs:warm-all` setiap 10 menit.
 - Dashboard Utama menambahkan 2 panel visualisasi interaktif baru dari data input lokal:
   - **Grafik & Ringkasan UPP (`UppDashboardPanel`)** dari Input Mutu (4 kartu KPI + grafik bar per Triwulan dengan tab *Tindak Lanjut & Jenis*, *Tujuan Unit*, dan *Media Pengaduan* serta tautan *Kelola UPP*).
   - **Grafik & Informasi Pemanfaatan Program Inovasi (`InnovationDashboardPanel`)** dari 5 submenu Input Data Inovasi (*Pojok Healing*, *PGTS*, *Aplikasi Mutiara Sukma*, *Fitur Lapor Budir*, dan *SI DOIREG*) lengkap dengan 5 kartu ringkasan interaktif dan grafik perkembangan per periode.

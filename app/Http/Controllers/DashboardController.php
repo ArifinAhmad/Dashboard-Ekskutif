@@ -14,6 +14,7 @@ use App\Models\InovasiSiDoireg;
 use App\Models\NationalQualityIndicator;
 use App\Models\ServiceQualityPerceptionSurvey;
 use App\Services\AuditService;
+use App\Services\DashboardCacheService;
 use App\Services\DashboardSettingsService;
 use App\Services\Simrs\DashboardService;
 use Carbon\CarbonImmutable;
@@ -169,63 +170,65 @@ class DashboardController extends Controller
      */
     private function uppPayload(int $year, bool $canManage): array
     {
-        $reports = ComplaintManagementReport::query()->where('year', $year)->orderBy('quarter')->get();
-        $displayYear = $year;
+        return app(DashboardCacheService::class)->remember('quality', "dashboard-upp:{$year}:m".(int) $canManage, function () use ($year, $canManage): array {
+            $reports = ComplaintManagementReport::query()->where('year', $year)->orderBy('quarter')->get();
+            $displayYear = $year;
 
-        if ($reports->isEmpty()) {
-            $latestYear = ComplaintManagementReport::query()->max('year');
-            if ($latestYear) {
-                $displayYear = (int) $latestYear;
-                $reports = ComplaintManagementReport::query()->where('year', $displayYear)->orderBy('quarter')->get();
+            if ($reports->isEmpty()) {
+                $latestYear = ComplaintManagementReport::query()->max('year');
+                if ($latestYear) {
+                    $displayYear = (int) $latestYear;
+                    $reports = ComplaintManagementReport::query()->where('year', $displayYear)->orderBy('quarter')->get();
+                }
             }
-        }
 
-        $totalComplaintType = (int) $reports->sum('complaint_type_total');
-        $totalDestination = (int) $reports->sum('destination_total');
-        $totalMedia = (int) $reports->sum('media_total');
-        $totalRequired = (int) $reports->sum('follow_up_required');
-        $totalProcessing = (int) $reports->sum('follow_up_processing');
-        $totalCompleted = (int) $reports->sum('follow_up_completed');
-        $completionRate = $totalRequired > 0 ? round(($totalCompleted / $totalRequired) * 100, 1) : 0.0;
+            $totalComplaintType = (int) $reports->sum('complaint_type_total');
+            $totalDestination = (int) $reports->sum('destination_total');
+            $totalMedia = (int) $reports->sum('media_total');
+            $totalRequired = (int) $reports->sum('follow_up_required');
+            $totalProcessing = (int) $reports->sum('follow_up_processing');
+            $totalCompleted = (int) $reports->sum('follow_up_completed');
+            $completionRate = $totalRequired > 0 ? round(($totalCompleted / $totalRequired) * 100, 1) : 0.0;
 
-        return [
-            'year' => $displayYear,
-            'manageUrl' => $canManage ? route('quality-indicators.upp.index', ['year' => $displayYear]) : null,
-            'summary' => [
-                'complaintTypes' => $totalComplaintType,
-                'destinations' => $totalDestination,
-                'media' => $totalMedia,
-                'followUpRequired' => $totalRequired,
-                'followUpProcessing' => $totalProcessing,
-                'followUpCompleted' => $totalCompleted,
-                'completionRate' => $completionRate,
-            ],
-            'quarters' => $reports->map(fn (ComplaintManagementReport $row): array => [
-                'label' => $row->period_label,
-                'service_complaints' => $row->service_complaints,
-                'whistleblowing_system' => $row->whistleblowing_system,
-                'gratification_control' => $row->gratification_control,
-                'conflict_of_interest' => $row->conflict_of_interest,
-                'destination_service' => $row->destination_service,
-                'destination_support' => $row->destination_support,
-                'destination_administration' => $row->destination_administration,
-                'follow_up_required' => $row->follow_up_required,
-                'follow_up_processing' => $row->follow_up_processing,
-                'follow_up_completed' => $row->follow_up_completed,
-                'complaint_type_total' => $row->complaint_type_total,
-            ])->values()->all(),
-            'mediaBreakdown' => [
-                ['label' => 'Kotak Saran', 'total' => (int) $reports->sum('media_suggestion_box')],
-                ['label' => 'Langsung', 'total' => (int) $reports->sum('media_direct')],
-                ['label' => 'Medsos PPID', 'total' => (int) $reports->sum('media_ppid_social')],
-                ['label' => 'Link UPP', 'total' => (int) $reports->sum('media_upp_link')],
-                ['label' => 'WhatsApp', 'total' => (int) $reports->sum('media_whatsapp')],
-                ['label' => 'Mobile JKN', 'total' => (int) $reports->sum('media_jkn_mobile')],
-                ['label' => 'Google Review', 'total' => (int) $reports->sum('media_google_review')],
-                ['label' => 'SP4N-LAPOR', 'total' => (int) $reports->sum('media_sp4n_lapor')],
-                ['label' => 'QR WBS', 'total' => (int) $reports->sum('media_qr_wbs')],
-            ],
-        ];
+            return [
+                'year' => $displayYear,
+                'manageUrl' => $canManage ? route('quality-indicators.upp.index', ['year' => $displayYear]) : null,
+                'summary' => [
+                    'complaintTypes' => $totalComplaintType,
+                    'destinations' => $totalDestination,
+                    'media' => $totalMedia,
+                    'followUpRequired' => $totalRequired,
+                    'followUpProcessing' => $totalProcessing,
+                    'followUpCompleted' => $totalCompleted,
+                    'completionRate' => $completionRate,
+                ],
+                'quarters' => $reports->map(fn (ComplaintManagementReport $row): array => [
+                    'label' => $row->period_label,
+                    'service_complaints' => $row->service_complaints,
+                    'whistleblowing_system' => $row->whistleblowing_system,
+                    'gratification_control' => $row->gratification_control,
+                    'conflict_of_interest' => $row->conflict_of_interest,
+                    'destination_service' => $row->destination_service,
+                    'destination_support' => $row->destination_support,
+                    'destination_administration' => $row->destination_administration,
+                    'follow_up_required' => $row->follow_up_required,
+                    'follow_up_processing' => $row->follow_up_processing,
+                    'follow_up_completed' => $row->follow_up_completed,
+                    'complaint_type_total' => $row->complaint_type_total,
+                ])->values()->all(),
+                'mediaBreakdown' => [
+                    ['label' => 'Kotak Saran', 'total' => (int) $reports->sum('media_suggestion_box')],
+                    ['label' => 'Langsung', 'total' => (int) $reports->sum('media_direct')],
+                    ['label' => 'Medsos PPID', 'total' => (int) $reports->sum('media_ppid_social')],
+                    ['label' => 'Link UPP', 'total' => (int) $reports->sum('media_upp_link')],
+                    ['label' => 'WhatsApp', 'total' => (int) $reports->sum('media_whatsapp')],
+                    ['label' => 'Mobile JKN', 'total' => (int) $reports->sum('media_jkn_mobile')],
+                    ['label' => 'Google Review', 'total' => (int) $reports->sum('media_google_review')],
+                    ['label' => 'SP4N-LAPOR', 'total' => (int) $reports->sum('media_sp4n_lapor')],
+                    ['label' => 'QR WBS', 'total' => (int) $reports->sum('media_qr_wbs')],
+                ],
+            ];
+        });
     }
 
     /**
@@ -233,88 +236,90 @@ class DashboardController extends Controller
      */
     private function innovationsPayload(bool $canManage): array
     {
-        $periodLabel = static fn (int $tahun, string $periode): string => $periode === 'Tahunan' ? (string) $tahun : "{$periode} {$tahun}";
+        return app(DashboardCacheService::class)->remember('innovation', 'dashboard-summary:m'.(int) $canManage, function () use ($canManage): array {
+            $periodLabel = static fn (int $tahun, string $periode): string => $periode === 'Tahunan' ? (string) $tahun : "{$periode} {$tahun}";
 
-        $pojok = InovasiPojokHealing::query()->orderBy('tahun')->orderBy('id')->get();
-        $pgts = InovasiPgts::query()->orderBy('tahun')->orderBy('id')->get();
-        $mutiara = InovasiMutiaraSukma::query()->orderBy('tahun')->orderBy('id')->get();
-        $budir = InovasiLaporBudir::query()->orderBy('tahun')->orderBy('id')->get();
-        $doireg = InovasiSiDoireg::query()->orderBy('tahun')->orderBy('id')->get();
+            $pojok = InovasiPojokHealing::query()->orderBy('tahun')->orderBy('id')->get();
+            $pgts = InovasiPgts::query()->orderBy('tahun')->orderBy('id')->get();
+            $mutiara = InovasiMutiaraSukma::query()->orderBy('tahun')->orderBy('id')->get();
+            $budir = InovasiLaporBudir::query()->orderBy('tahun')->orderBy('id')->get();
+            $doireg = InovasiSiDoireg::query()->orderBy('tahun')->orderBy('id')->get();
 
-        return [
-            'manageUrl' => $canManage ? route('innovations.index', 'pojok-healing') : null,
-            'modules' => [
-                [
-                    'slug' => 'pojok-healing',
-                    'label' => 'Pojok Healing',
-                    'title' => 'Inovasi Pojok Healing',
-                    'primaryMetric' => 'Total Sasaran',
-                    'primaryValue' => (int) $pojok->sum('jumlah_sasaran'),
-                    'secondaryText' => number_format((int) $pojok->sum('jumlah_kegiatan'), 0, ',', '.').' kegiatan · P '.number_format((int) $pojok->sum('jk_perempuan'), 0, ',', '.').' / L '.number_format((int) $pojok->sum('jk_laki_laki'), 0, ',', '.'),
-                    'manageUrl' => $canManage ? route('innovations.index', 'pojok-healing') : null,
-                    'categories' => $pojok->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
-                    'series' => [
-                        ['name' => 'Jumlah Sasaran', 'data' => $pojok->pluck('jumlah_sasaran')->map(fn ($v) => (int) $v)->values()->all()],
-                        ['name' => 'Perempuan', 'data' => $pojok->pluck('jk_perempuan')->map(fn ($v) => (int) $v)->values()->all()],
-                        ['name' => 'Laki-Laki', 'data' => $pojok->pluck('jk_laki_laki')->map(fn ($v) => (int) $v)->values()->all()],
+            return [
+                'manageUrl' => $canManage ? route('innovations.index', 'pojok-healing') : null,
+                'modules' => [
+                    [
+                        'slug' => 'pojok-healing',
+                        'label' => 'Pojok Healing',
+                        'title' => 'Inovasi Pojok Healing',
+                        'primaryMetric' => 'Total Sasaran',
+                        'primaryValue' => (int) $pojok->sum('jumlah_sasaran'),
+                        'secondaryText' => number_format((int) $pojok->sum('jumlah_kegiatan'), 0, ',', '.').' kegiatan · P '.number_format((int) $pojok->sum('jk_perempuan'), 0, ',', '.').' / L '.number_format((int) $pojok->sum('jk_laki_laki'), 0, ',', '.'),
+                        'manageUrl' => $canManage ? route('innovations.index', 'pojok-healing') : null,
+                        'categories' => $pojok->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
+                        'series' => [
+                            ['name' => 'Jumlah Sasaran', 'data' => $pojok->pluck('jumlah_sasaran')->map(fn ($v) => (int) $v)->values()->all()],
+                            ['name' => 'Perempuan', 'data' => $pojok->pluck('jk_perempuan')->map(fn ($v) => (int) $v)->values()->all()],
+                            ['name' => 'Laki-Laki', 'data' => $pojok->pluck('jk_laki_laki')->map(fn ($v) => (int) $v)->values()->all()],
+                        ],
+                    ],
+                    [
+                        'slug' => 'pgts',
+                        'label' => 'PGTS',
+                        'title' => 'Psikolog Goes To School (PGTS)',
+                        'primaryMetric' => 'Total Siswa Dilayani',
+                        'primaryValue' => (int) $pgts->sum('total_siswa'),
+                        'secondaryText' => number_format((int) $pgts->sum('jumlah_sekolah'), 0, ',', '.').' sekolah terdata',
+                        'manageUrl' => $canManage ? route('innovations.index', 'pgts') : null,
+                        'categories' => $pgts->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
+                        'series' => [
+                            ['name' => 'Total Siswa', 'data' => $pgts->pluck('total_siswa')->map(fn ($v) => (int) $v)->values()->all()],
+                            ['name' => 'Jumlah Sekolah', 'data' => $pgts->pluck('jumlah_sekolah')->map(fn ($v) => (int) ($v ?? 0))->values()->all()],
+                        ],
+                    ],
+                    [
+                        'slug' => 'mutiara-sukma',
+                        'label' => 'Mutiara Sukma',
+                        'title' => 'Aplikasi Mutiara Sukma',
+                        'primaryMetric' => 'Penggunaan Aplikasi',
+                        'primaryValue' => (int) $mutiara->sum('penggunaan_aplikasi'),
+                        'secondaryText' => 'Pendaftaran Online: '.number_format((int) $mutiara->sum('penggunaan_pendaftaran_online'), 0, ',', '.'),
+                        'manageUrl' => $canManage ? route('innovations.index', 'mutiara-sukma') : null,
+                        'categories' => $mutiara->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
+                        'series' => [
+                            ['name' => 'Penggunaan Aplikasi', 'data' => $mutiara->pluck('penggunaan_aplikasi')->map(fn ($v) => (int) $v)->values()->all()],
+                            ['name' => 'Pendaftaran Online', 'data' => $mutiara->pluck('penggunaan_pendaftaran_online')->map(fn ($v) => (int) $v)->values()->all()],
+                        ],
+                    ],
+                    [
+                        'slug' => 'lapor-budir',
+                        'label' => 'Lapor Budir',
+                        'title' => 'Fitur Lapor Budir Mutiara Sukma',
+                        'primaryMetric' => 'Penggunaan Lapor Budir',
+                        'primaryValue' => (int) $budir->sum('penggunaan_lapor_budir'),
+                        'secondaryText' => $budir->count().' periode tercatat',
+                        'manageUrl' => $canManage ? route('innovations.index', 'lapor-budir') : null,
+                        'categories' => $budir->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
+                        'series' => [
+                            ['name' => 'Penggunaan Lapor Budir', 'data' => $budir->pluck('penggunaan_lapor_budir')->map(fn ($v) => (int) $v)->values()->all()],
+                        ],
+                    ],
+                    [
+                        'slug' => 'si-doireg',
+                        'label' => 'SI DOIREG',
+                        'title' => 'SI DOIREG',
+                        'primaryMetric' => 'Total Pengakses',
+                        'primaryValue' => (int) $doireg->sum('total_pengakses'),
+                        'secondaryText' => number_format((int) $doireg->sum('total_produk_hukum'), 0, ',', '.').' produk hukum',
+                        'manageUrl' => $canManage ? route('innovations.index', 'si-doireg') : null,
+                        'categories' => $doireg->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
+                        'series' => [
+                            ['name' => 'Total Pengakses', 'data' => $doireg->pluck('total_pengakses')->map(fn ($v) => (int) $v)->values()->all()],
+                            ['name' => 'Total Produk Hukum', 'data' => $doireg->pluck('total_produk_hukum')->map(fn ($v) => (int) $v)->values()->all()],
+                        ],
                     ],
                 ],
-                [
-                    'slug' => 'pgts',
-                    'label' => 'PGTS',
-                    'title' => 'Psikolog Goes To School (PGTS)',
-                    'primaryMetric' => 'Total Siswa Dilayani',
-                    'primaryValue' => (int) $pgts->sum('total_siswa'),
-                    'secondaryText' => number_format((int) $pgts->sum('jumlah_sekolah'), 0, ',', '.').' sekolah terdata',
-                    'manageUrl' => $canManage ? route('innovations.index', 'pgts') : null,
-                    'categories' => $pgts->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
-                    'series' => [
-                        ['name' => 'Total Siswa', 'data' => $pgts->pluck('total_siswa')->map(fn ($v) => (int) $v)->values()->all()],
-                        ['name' => 'Jumlah Sekolah', 'data' => $pgts->pluck('jumlah_sekolah')->map(fn ($v) => (int) ($v ?? 0))->values()->all()],
-                    ],
-                ],
-                [
-                    'slug' => 'mutiara-sukma',
-                    'label' => 'Mutiara Sukma',
-                    'title' => 'Aplikasi Mutiara Sukma',
-                    'primaryMetric' => 'Penggunaan Aplikasi',
-                    'primaryValue' => (int) $mutiara->sum('penggunaan_aplikasi'),
-                    'secondaryText' => 'Pendaftaran Online: '.number_format((int) $mutiara->sum('penggunaan_pendaftaran_online'), 0, ',', '.'),
-                    'manageUrl' => $canManage ? route('innovations.index', 'mutiara-sukma') : null,
-                    'categories' => $mutiara->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
-                    'series' => [
-                        ['name' => 'Penggunaan Aplikasi', 'data' => $mutiara->pluck('penggunaan_aplikasi')->map(fn ($v) => (int) $v)->values()->all()],
-                        ['name' => 'Pendaftaran Online', 'data' => $mutiara->pluck('penggunaan_pendaftaran_online')->map(fn ($v) => (int) $v)->values()->all()],
-                    ],
-                ],
-                [
-                    'slug' => 'lapor-budir',
-                    'label' => 'Lapor Budir',
-                    'title' => 'Fitur Lapor Budir Mutiara Sukma',
-                    'primaryMetric' => 'Penggunaan Lapor Budir',
-                    'primaryValue' => (int) $budir->sum('penggunaan_lapor_budir'),
-                    'secondaryText' => $budir->count().' periode tercatat',
-                    'manageUrl' => $canManage ? route('innovations.index', 'lapor-budir') : null,
-                    'categories' => $budir->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
-                    'series' => [
-                        ['name' => 'Penggunaan Lapor Budir', 'data' => $budir->pluck('penggunaan_lapor_budir')->map(fn ($v) => (int) $v)->values()->all()],
-                    ],
-                ],
-                [
-                    'slug' => 'si-doireg',
-                    'label' => 'SI DOIREG',
-                    'title' => 'SI DOIREG',
-                    'primaryMetric' => 'Total Pengakses',
-                    'primaryValue' => (int) $doireg->sum('total_pengakses'),
-                    'secondaryText' => number_format((int) $doireg->sum('total_produk_hukum'), 0, ',', '.').' produk hukum',
-                    'manageUrl' => $canManage ? route('innovations.index', 'si-doireg') : null,
-                    'categories' => $doireg->map(fn ($r) => $periodLabel($r->tahun, $r->periode))->values()->all(),
-                    'series' => [
-                        ['name' => 'Total Pengakses', 'data' => $doireg->pluck('total_pengakses')->map(fn ($v) => (int) $v)->values()->all()],
-                        ['name' => 'Total Produk Hukum', 'data' => $doireg->pluck('total_produk_hukum')->map(fn ($v) => (int) $v)->values()->all()],
-                    ],
-                ],
-            ],
-        ];
+            ];
+        });
     }
 }

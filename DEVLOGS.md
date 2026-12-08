@@ -320,3 +320,23 @@ Menindaklanjuti 4 permintaan lanjutan: (1) penambahan periode Harian dan Minggua
 - `npm run build` (`vite build`) lulus dalam `5.83s`.
 - `php vendor/bin/pint --test` pada seluruh 9 file PHP terkait lulus (`passed`).
 - `php artisan test --compact` pada 8 suite terkait (`DashboardStatisticsTest`, `DashboardDisplayModeTest`, `DashboardDataTest`, `VueFrontendContractTest`, `ServiceChartOnlyReportsTest`, `ReferrerCategoryReportTest`, `InnovationDataTest`, `IncrementalCacheTest`) lulus penuh: **31 passed (330 assertions)**.
+
+## 2026-12-09 - Penyeragaman Arsitektur Redis/Cache (Stale-While-Revalidate) di Seluruh Dashboard
+
+### Konteks
+
+Menyeragamkan pola caching cepat seperti pada Dashboard Utama ke seluruh dashboard lainnya (Pelayanan, Penunjang, Farmasi, Mutu, Tata Usaha, Keuangan, Input Mutu, dan Input Data Inovasi) agar seluruh halaman memuat cepat dan tidak memblokir pengguna saat TTL segar berakhir.
+
+### Keputusan
+
+- **Stale-While-Revalidate (`SimrsCache::rememberStaleWhileRevalidate`)**: memisahkan `freshTtl` (default 600 detik) dan `staleTtl` (default 3600 detik). Bila cache melewati `freshTtl` tetapi masih dalam `staleTtl`, sistem tetap merespons instan dari Redis/fallback dan menjadwalkan penyegaran senyap pasca-response melalui `app()->terminating()` dengan atomic lock `:swr`.
+- **Unified `DashboardCacheService`**: menyediakan namespace cache per domain (`quality`, `innovation`, `report_payload`) dengan invalidasi O(1) berbasis nomor revisi (`invalidate($domain)`) tanpa scan key Redis, memanfaatkan helper `getScalar()` / `putScalarForever()` di `SimrsCache` agar tetap aman terhadap cooldown Redis.
+- **Cakupan Menyeluruh**:
+  - `DashboardService`, `ReportManager`, `ReportController` (payload Vue terkompilasi), dan `SupportDashboardController` memakai SWR + revisi delta.
+  - Seluruh 5 controller Input Mutu (IMN, IKM, SPKP, SPAK, UPP), `InnovationDataController`, dan panel lokal `DashboardController` memakai `DashboardCacheService` dengan invalidasi otomatis pada `store`/`update`/`destroy`.
+- **Pre-Warming Terjadwal (`simrs:warm-all`)**: menghangatkan Dashboard Utama (hari ini, revenue-only, mingguan, minggu 1–4, bulanan) beserta 13 dashboard laporan prioritas (`pelayanan`, `farmasi`, `kasir`, `mutu`) setiap 10 menit di `routes/console.php`.
+
+### Bukti Verifikasi
+
+- `php vendor/bin/pint --test` pada seluruh 17 file PHP terkait lulus (`passed`).
+- `php artisan test --compact` pada 11 suite terkait (termasuk `UnifiedDashboardCacheTest`) lulus penuh: **51 passed (408 assertions)**.

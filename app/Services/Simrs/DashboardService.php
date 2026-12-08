@@ -31,16 +31,21 @@ class DashboardService
 
         if ($revenueOnly) {
             $cacheKey = $this->cacheKey($from, $to, true, false).':revenue-only';
-
-            return $this->cache->remember($cacheKey, config('simrs.cache_ttl'), fn (): array => [
+            $freshTtl = (int) config('simrs.cache_ttl', 600);
+            $staleTtl = max($freshTtl, (int) config('simrs.cache_stale_ttl', 3600));
+            [$result] = $this->cache->rememberStaleWhileRevalidate($cacheKey, $freshTtl, $staleTtl, fn (): array => [
                 'dailyRevenue' => collect($this->queryDailyRevenue($from, $to, $dates))->values(),
             ]);
+
+            return $result;
         }
 
         $periodDays = $from->diffInDays($to) + 1;
         $previousFrom = $from->subDays($periodDays);
+        $freshTtl = (int) config('simrs.cache_ttl', 600);
+        $staleTtl = max($freshTtl, (int) config('simrs.cache_stale_ttl', 3600));
 
-        return $this->cache->remember($this->cacheKey($from, $to, $includeFinancial, $includePatientIdentity), config('simrs.cache_ttl'), function () use ($dates, $from, $includeFinancial, $includePatientIdentity, $previousFrom, $to) {
+        [$result] = $this->cache->rememberStaleWhileRevalidate($this->cacheKey($from, $to, $includeFinancial, $includePatientIdentity), $freshTtl, $staleTtl, function () use ($dates, $from, $includeFinancial, $includePatientIdentity, $previousFrom, $to) {
             $registration = $this->simrs->select(<<<'SQL'
                 SELECT COUNT(*) AS total,
                     SUM(kd_poli = ?) AS igd,
@@ -227,6 +232,8 @@ class DashboardService
                 'recentPatients' => collect($recentPatients)->values(),
             ];
         });
+
+        return $result;
     }
 
     public function statistics(CarbonImmutable $asOf, string $period = 'monthly', ?int $year = null, ?int $month = null, ?CarbonImmutable $rangeFrom = null, ?CarbonImmutable $rangeTo = null, bool $includeTaskIds = true): array
@@ -237,8 +244,10 @@ class DashboardService
         $igdCode = config('simrs.igd_code');
         $rev = $this->dashboardRevision();
         $cacheKey = "simrs:dashboard:statistics:v7:rev-{$rev}:{$period}:t".(int) $includeTaskIds.":{$from->toDateString()}:{$to->toDateString()}:{$asOf->toDateString()}:igd-{$igdCode}";
+        $freshTtl = (int) config('simrs.cache_ttl', 600);
+        $staleTtl = max($freshTtl, (int) config('simrs.cache_stale_ttl', 3600));
 
-        return $this->cache->remember($cacheKey, config('simrs.cache_ttl'), function () use ($asOf, $bucketFormat, $from, $groupByMonthWeek, $igdCode, $includeTaskIds, $labels, $period, $selectedMonth, $selectedYear, $to) {
+        [$result] = $this->cache->rememberStaleWhileRevalidate($cacheKey, $freshTtl, $staleTtl, function () use ($asOf, $bucketFormat, $from, $groupByMonthWeek, $igdCode, $includeTaskIds, $labels, $period, $selectedMonth, $selectedYear, $to) {
             $registrationSeries = $this->simrs->select("SELECT DATE_FORMAT(r.tgl_registrasi, ?) AS bucket,
                     SUM(r.kd_poli <> ?) AS ralan,
                     SUM(r.kd_poli = ?) AS igd
@@ -594,6 +603,8 @@ class DashboardService
                 ],
             ];
         });
+
+        return $result;
     }
 
     private function statisticsRange(CarbonImmutable $asOf, string $period, int $year, int $month, ?CarbonImmutable $rangeFrom = null, ?CarbonImmutable $rangeTo = null): array

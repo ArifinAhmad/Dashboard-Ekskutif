@@ -30,8 +30,13 @@ class SupportDashboardController extends Controller
             'p'.(int) $canPharmacy, 's'.(int) $canService,
             $from->toDateString(), $to->toDateString(),
         ]);
+        if ($request->boolean('refresh')) {
+            $cache->forget($cacheKey);
+        }
 
-        $payload = $cache->remember($cacheKey, (int) config('simrs.cache_ttl', 600), function () use ($canPharmacy, $canService, $from, $reports, $to): array {
+        $freshTtl = (int) config('simrs.cache_ttl', 600);
+        $staleTtl = max($freshTtl, (int) config('simrs.cache_stale_ttl', 3600));
+        [$payload] = $cache->rememberStaleWhileRevalidate($cacheKey, $freshTtl, $staleTtl, function () use ($canPharmacy, $canService, $from, $reports, $to): array {
             $catalog = collect(config('reports.farmasi.reports', []))->keys()
                 ->map(fn (string $report) => ['module' => 'farmasi', 'report' => $report, 'allowed' => $canPharmacy])
                 ->merge([

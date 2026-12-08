@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ComplaintManagementReportRequest;
 use App\Models\ComplaintManagementReport;
 use App\Services\AuditService;
+use App\Services\DashboardCacheService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,15 +13,23 @@ use Illuminate\View\View;
 
 class ComplaintManagementReportController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, DashboardCacheService $dashboardCache): View
     {
         abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
         $validated = $request->validate(['year' => ['nullable', 'integer', 'min:2000', 'max:2100']]);
         $year = (int) ($validated['year'] ?? now()->year);
-        $reports = ComplaintManagementReport::query()->where('year', $year)->orderBy('quarter')->get();
+        $initialReports = $dashboardCache->remember('quality', "upp-list:{$year}", function () use ($year): array {
+            return ComplaintManagementReport::query()
+                ->where('year', $year)
+                ->orderBy('quarter')
+                ->get()
+                ->map(fn (ComplaintManagementReport $report) => $this->payload($report))
+                ->values()
+                ->all();
+        });
         $uppInitialState = [
             'initialYear' => $year,
-            'initialReports' => $reports->map(fn (ComplaintManagementReport $report) => $this->payload($report))->values(),
+            'initialReports' => $initialReports,
             'endpoints' => [
                 'data' => route('quality-indicators.upp.data'),
                 'store' => route('quality-indicators.upp.store'),
@@ -32,31 +41,34 @@ class ComplaintManagementReportController extends Controller
         return view('quality-indicators.upp', compact('year', 'uppInitialState'));
     }
 
-    public function store(ComplaintManagementReportRequest $request, AuditService $audit): RedirectResponse|JsonResponse
+    public function store(ComplaintManagementReportRequest $request, AuditService $audit, DashboardCacheService $dashboardCache): RedirectResponse|JsonResponse
     {
         $report = ComplaintManagementReport::query()->create($request->validated() + [
             'created_by' => $request->user()->id,
             'updated_by' => $request->user()->id,
         ]);
+        $dashboardCache->invalidate('quality');
         $audit->record($request, 'upp.created', 'quality', $this->context($report));
 
         return $this->savedResponse($request, $report, 'Data Unit Pengelolaan Pengaduan berhasil disimpan.');
     }
 
-    public function update(ComplaintManagementReportRequest $request, ComplaintManagementReport $uppReport, AuditService $audit): RedirectResponse|JsonResponse
+    public function update(ComplaintManagementReportRequest $request, ComplaintManagementReport $uppReport, AuditService $audit, DashboardCacheService $dashboardCache): RedirectResponse|JsonResponse
     {
         $uppReport->update($request->validated() + ['updated_by' => $request->user()->id]);
+        $dashboardCache->invalidate('quality');
         $audit->record($request, 'upp.updated', 'quality', $this->context($uppReport));
 
         return $this->savedResponse($request, $uppReport, 'Data Unit Pengelolaan Pengaduan berhasil diperbarui.');
     }
 
-    public function destroy(Request $request, ComplaintManagementReport $uppReport, AuditService $audit): RedirectResponse|JsonResponse
+    public function destroy(Request $request, ComplaintManagementReport $uppReport, AuditService $audit, DashboardCacheService $dashboardCache): RedirectResponse|JsonResponse
     {
         abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
         $context = $this->context($uppReport);
         $year = $uppReport->year;
         $uppReport->delete();
+        $dashboardCache->invalidate('quality');
         $audit->record($request, 'upp.deleted', 'quality', $context);
 
         if ($request->expectsJson()) {
@@ -85,19 +97,28 @@ class ComplaintManagementReportController extends Controller
         ];
     }
 
-    public function data(Request $request): JsonResponse
+    public function data(Request $request, DashboardCacheService $dashboardCache): JsonResponse
     {
         abort_unless($request->user()->hasPermission('quality-indicator.manage'), 403);
         $validated = $request->validate([
             'year' => ['required', 'integer', 'min:2000', 'max:2100'],
             'quarter' => ['nullable', 'integer', 'in:1,2,3,4'],
         ]);
-        $reports = ComplaintManagementReport::query()->where('year', $validated['year'])->orderBy('quarter')->get();
-        $selected = isset($validated['quarter']) ? $reports->firstWhere('quarter', $validated['quarter']) : null;
+        $year = (int) $validated['year'];
+        $reports = collect($dashboardCache->remember('quality', "upp-list:{$year}", function () use ($year): array {
+            return ComplaintManagementReport::query()
+                ->where('year', $year)
+                ->orderBy('quarter')
+                ->get()
+                ->map(fn (ComplaintManagementReport $report) => $this->payload($report))
+                ->values()
+                ->all();
+        }));
+        $selected = isset($validated['quarter']) ? $reports->firstWhere('quarter', (int) $validated['quarter']) : null;
 
         return response()->json([
-            'report' => $selected ? $this->payload($selected) : null,
-            'reports' => $reports->map(fn (ComplaintManagementReport $report) => $this->payload($report))->values(),
+            'report' => $selected,
+            'reports' => $reports->values(),
             'count' => $reports->count(),
         ]);
     }
