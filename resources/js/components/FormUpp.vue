@@ -1,8 +1,19 @@
 <script setup>
 import axios from 'axios';
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import VueApexCharts from 'vue3-apexcharts';
-import { ArrowPathIcon, ChatBubbleLeftRightIcon, CheckCircleIcon, ClockIcon, MegaphoneIcon, PlusIcon } from '@heroicons/vue/24/outline';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import {
+    ArrowPathIcon,
+    ChatBubbleLeftRightIcon,
+    CheckCircleIcon,
+    ClockIcon,
+    MegaphoneIcon,
+    PencilSquareIcon,
+    PlusIcon,
+    TrashIcon,
+    XMarkIcon,
+} from '@heroicons/vue/24/outline';
+
+const VueApexCharts = defineAsyncComponent(() => import('vue3-apexcharts'));
 
 axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
 axios.defaults.headers.common['X-CSRF-TOKEN'] = document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -15,10 +26,10 @@ const props = defineProps({
 });
 
 const groups = [
-    { key: 'complaintType', accent: 'teal', number: 2, title: 'Berdasarkan Jenis Aduan', fields: [['service_complaints', 'Pengaduan Pelayanan'], ['whistleblowing_system', 'Whistle Blowing System'], ['gratification_control', 'Pengendalian Gratifikasi'], ['conflict_of_interest', 'Benturan Kepentingan']] },
-    { key: 'destination', accent: 'indigo', number: 3, title: 'Berdasarkan Tujuan Pengaduan', fields: [['destination_service', 'Bidang Pelayanan'], ['destination_support', 'Bidang Penunjang'], ['destination_administration', 'Bagian Tata Usaha']] },
-    { key: 'media', accent: 'amber', number: 4, title: 'Berdasarkan Media Pengaduan', fields: [['media_suggestion_box', 'Kotak Saran'], ['media_direct', 'Langsung'], ['media_ppid_social', 'Medsos PPID'], ['media_upp_link', 'Link UPP'], ['media_whatsapp', 'Whatsapp'], ['media_jkn_mobile', 'APP JKN Mobile'], ['media_google_review', 'Google Review'], ['media_sp4n_lapor', 'SP4N LAPOR'], ['media_qr_wbs', 'QR WBS']] },
-    { key: 'followUp', accent: 'rose', number: 5, title: 'Tindak Lanjut Pengaduan', fields: [['follow_up_required', 'Harus Ditindaklanjuti'], ['follow_up_processing', 'Sedang Diproses'], ['follow_up_completed', 'Selesai Ditindaklanjuti']] },
+    { key: 'complaintType', badge: 'bg-teal-600', soft: 'bg-teal-50/70', number: 2, title: 'Berdasarkan Jenis Aduan', fields: [['service_complaints', 'Pengaduan Pelayanan'], ['whistleblowing_system', 'Whistle Blowing System'], ['gratification_control', 'Pengendalian Gratifikasi'], ['conflict_of_interest', 'Benturan Kepentingan']] },
+    { key: 'destination', badge: 'bg-indigo-600', soft: 'bg-indigo-50/70', number: 3, title: 'Berdasarkan Tujuan Pengaduan', fields: [['destination_service', 'Bidang Pelayanan'], ['destination_support', 'Bidang Penunjang'], ['destination_administration', 'Bagian Tata Usaha']] },
+    { key: 'media', badge: 'bg-amber-600', soft: 'bg-amber-50/70', number: 4, title: 'Berdasarkan Media Pengaduan', fields: [['media_suggestion_box', 'Kotak Saran'], ['media_direct', 'Langsung'], ['media_ppid_social', 'Medsos PPID'], ['media_upp_link', 'Link UPP'], ['media_whatsapp', 'Whatsapp'], ['media_jkn_mobile', 'APP JKN Mobile'], ['media_google_review', 'Google Review'], ['media_sp4n_lapor', 'SP4N LAPOR'], ['media_qr_wbs', 'QR WBS']] },
+    { key: 'followUp', badge: 'bg-rose-600', soft: 'bg-rose-50/70', number: 5, title: 'Tindak Lanjut Pengaduan', fields: [['follow_up_required', 'Harus Ditindaklanjuti'], ['follow_up_processing', 'Sedang Diproses'], ['follow_up_completed', 'Selesai Ditindaklanjuti']] },
 ];
 const detailFields = groups.flatMap((group) => group.fields.map(([name]) => name));
 const emptyDetails = () => Object.fromEntries(detailFields.map((name) => [name, 0]));
@@ -28,12 +39,13 @@ const form = reactive({ year: props.initialYear, quarter: 1, ...emptyDetails() }
 const reports = ref([...props.initialReports]);
 const selectedId = ref(null);
 const originalReport = ref(null);
+const modalOpen = ref(false);
 const isLoading = ref(false);
 const isFiltering = ref(false);
 const deletingId = ref(null);
 const errors = reactive({});
 const notification = reactive({ visible: false, type: 'success', message: '' });
-const dialog = ref(null);
+
 let notificationTimer;
 let lookupController;
 let formLookupController;
@@ -51,23 +63,26 @@ const balanceMessage = computed(() => isBalanced.value
 const isEditing = computed(() => selectedId.value !== null);
 const submitLabel = computed(() => isEditing.value ? 'Simpan Perubahan' : 'Simpan Data');
 const reportTotal = (field) => reports.value.reduce((sum, report) => sum + Number(report[field] || 0), 0);
+
 const summaryCards = computed(() => [
-    { label: 'Total Pengaduan', value: reportTotal('complaint_type_total'), note: `Akumulasi ${reports.value.length} periode`, icon: ChatBubbleLeftRightIcon, tone: 'teal' },
-    { label: 'Selesai Ditindaklanjuti', value: reportTotal('follow_up_completed'), note: 'Pengaduan selesai', icon: CheckCircleIcon, tone: 'emerald' },
-    { label: 'Sedang Diproses', value: reportTotal('follow_up_processing'), note: 'Masih dalam proses', icon: ClockIcon, tone: 'amber' },
-    { label: 'Total Kanal Masuk', value: reportTotal('media_total'), note: 'Seluruh media pengaduan', icon: MegaphoneIcon, tone: 'rose' },
+    { label: 'Total Pengaduan', value: reportTotal('complaint_type_total'), note: `Akumulasi ${reports.value.length} periode`, icon: ChatBubbleLeftRightIcon, tone: 'bg-purple-600' },
+    { label: 'Selesai Ditindaklanjuti', value: reportTotal('follow_up_completed'), note: 'Pengaduan selesai', icon: CheckCircleIcon, tone: 'bg-emerald-600' },
+    { label: 'Sedang Diproses', value: reportTotal('follow_up_processing'), note: 'Masih dalam proses', icon: ClockIcon, tone: 'bg-amber-500' },
+    { label: 'Total Kanal Masuk', value: reportTotal('media_total'), note: 'Seluruh media pengaduan', icon: MegaphoneIcon, tone: 'bg-fuchsia-600' },
 ]);
+
 const trendSeries = computed(() => [
     { name: 'Jenis Aduan', data: reports.value.map((report) => Number(report.complaint_type_total || 0)) },
     { name: 'Tujuan', data: reports.value.map((report) => Number(report.destination_total || 0)) },
     { name: 'Media', data: reports.value.map((report) => Number(report.media_total || 0)) },
     { name: 'Tindak Lanjut', data: reports.value.map((report) => Number(report.follow_up_total || 0)) },
 ]);
+
 const trendOptions = computed(() => ({
-    chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', foreColor: '#64748b' },
-    colors: ['#0d9488', '#6366f1', '#f59e0b', '#f43f5e'],
+    chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', foreColor: '#64748b', animations: { enabled: true, speed: 240, dynamicAnimation: { enabled: false } } },
+    colors: ['#7c3aed', '#0d9488', '#f59e0b', '#f43f5e'],
     stroke: { curve: 'smooth', width: 3 },
-    fill: { type: 'gradient', gradient: { opacityFrom: .28, opacityTo: .03, stops: [0, 90, 100] } },
+    fill: { type: 'gradient', gradient: { opacityFrom: 0.28, opacityTo: 0.03, stops: [0, 90, 100] } },
     markers: { size: 4, hover: { size: 6 } },
     dataLabels: { enabled: false },
     grid: { borderColor: '#e2e8f0', strokeDashArray: 4 },
@@ -76,14 +91,15 @@ const trendOptions = computed(() => ({
     legend: { position: 'top', horizontalAlign: 'right', fontSize: '11px' },
     tooltip: { shared: true, y: { formatter: (value) => `${Number(value).toLocaleString('id-ID')} laporan` } },
 }));
+
 const mediaFields = groups.find((group) => group.key === 'media').fields;
 const mediaSeries = computed(() => mediaFields.map(([field]) => reports.value.reduce((sum, report) => sum + Number(report[field] || 0), 0)));
 const mediaOptions = computed(() => ({
-    chart: { fontFamily: 'inherit' },
+    chart: { fontFamily: 'inherit', animations: { enabled: true, speed: 240, dynamicAnimation: { enabled: false } } },
     labels: mediaFields.map(([, label]) => label),
-    colors: ['#0d9488', '#6366f1', '#f59e0b', '#f43f5e', '#06b6d4', '#8b5cf6', '#84cc16', '#f97316', '#ec4899'],
+    colors: ['#7c3aed', '#0d9488', '#f59e0b', '#f43f5e', '#06b6d4', '#8b5cf6', '#84cc16', '#f97316', '#ec4899'],
     legend: { position: 'bottom', fontSize: '10px' },
-    stroke: { width: 2, colors: ['#fff'] },
+    stroke: { width: 2, colors: ['#ffffff'] },
     dataLabels: { enabled: false },
     plotOptions: { pie: { donut: { size: '64%', labels: { show: true, total: { show: true, label: 'Total Media', formatter: () => mediaSeries.value.reduce((sum, value) => sum + value, 0).toLocaleString('id-ID') } } } } },
     tooltip: { y: { formatter: (value) => `${Number(value).toLocaleString('id-ID')} pengaduan` } },
@@ -128,16 +144,18 @@ const populateForm = (report) => {
 
 const openCreate = () => {
     resetForm();
-    dialog.value?.showModal();
+    modalOpen.value = true;
 };
 
 const openEdit = async (report) => {
     populateForm(report);
     await nextTick();
-    dialog.value?.showModal();
+    modalOpen.value = true;
 };
 
-const closeDialog = () => dialog.value?.close();
+const closeDialog = () => {
+    modalOpen.value = false;
+};
 
 const loadReports = async ({ openSelected = false } = {}) => {
     lookupController?.abort();
@@ -152,7 +170,7 @@ const loadReports = async ({ openSelected = false } = {}) => {
         if (openSelected && data.report) {
             populateForm(data.report);
             await nextTick();
-            if (!dialog.value?.open) dialog.value?.showModal();
+            modalOpen.value = true;
         }
     } catch (error) {
         if (error.code !== 'ERR_CANCELED') setErrors(error);
@@ -163,7 +181,7 @@ const loadReports = async ({ openSelected = false } = {}) => {
 
 watch(() => [filter.year, filter.quarter], () => loadReports(), { flush: 'post' });
 watch(() => [form.year, form.quarter], () => {
-    if (isPopulating || !dialog.value?.open || !form.year || !form.quarter) return;
+    if (isPopulating || !modalOpen.value || !form.year || !form.quarter) return;
     window.clearTimeout(formLookupTimer);
     formLookupTimer = window.setTimeout(async () => {
         formLookupController?.abort();
@@ -236,23 +254,259 @@ onBeforeUnmount(() => {
 
 <template>
     <div class="space-y-6">
-        <section class="upp-vue-hero"><div><span>UNIT PENGELOLAAN PENGADUAN</span><h2>Ringkasan Pengaduan {{ filter.year }}</h2><p>Pantau kanal masuk, proses tindak lanjut, dan konsistensi laporan triwulan dalam satu tampilan.</p></div><button type="button" @click="openCreate"><PlusIcon class="h-5 w-5" />Tambah Data</button></section>
+        <section class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-violet-800 via-purple-700 to-fuchsia-600 p-7 text-white shadow-xl">
+            <div class="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+                <div class="max-w-2xl">
+                    <span class="rounded-full bg-white/15 px-3 py-1 text-[10px] font-black uppercase tracking-[.16em]">Input Mutu · Unit Pengelolaan Pengaduan</span>
+                    <h1 class="mt-3 text-3xl font-bold tracking-tight">Unit Pengelolaan Pengaduan (UPP)</h1>
+                    <p class="mt-2 text-sm text-white/80">Pantau kanal masuk, tindak lanjut pengaduan, dan konsistensi laporan triwulan tahun {{ filter.year }}.</p>
+                </div>
+                <button
+                    type="button"
+                    class="inline-flex items-center justify-center gap-2 self-start rounded-xl bg-white/15 px-5 py-3 text-xs font-bold text-white backdrop-blur transition hover:bg-white/25 sm:self-center"
+                    @click="openCreate"
+                >
+                    <PlusIcon class="h-4 w-4" />
+                    <span>Tambah Data</span>
+                </button>
+            </div>
+            <ChatBubbleLeftRightIcon class="absolute -bottom-8 right-8 h-44 w-44 text-white/10" />
+        </section>
 
-        <form class="upp-vue-filter" @submit.prevent="loadReports()"><div><span>FILTER LAPORAN</span><strong>Pilih tahun dan periode</strong></div><label>Tahun<input v-model.number="filter.year" type="number" min="2000" max="2100"></label><label>Triwulan<select v-model="filter.quarter"><option value="">Semua Triwulan</option><option :value="1">Triwulan I</option><option :value="2">Triwulan II</option><option :value="3">Triwulan III</option><option :value="4">Triwulan IV</option></select></label><button type="submit" :disabled="isFiltering"><ArrowPathIcon class="h-4 w-4" :class="isFiltering ? 'animate-spin' : ''" />{{ isFiltering ? 'Memuat...' : 'Tampilkan' }}</button></form>
+        <form class="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm lg:flex-row lg:items-end lg:justify-between" @submit.prevent="loadReports()">
+            <div class="flex flex-1 flex-wrap items-end gap-3">
+                <label class="grid min-w-36 gap-1 text-xs font-semibold text-slate-600">
+                    Tahun
+                    <input v-model.number="filter.year" type="number" min="2000" max="2100" class="h-11 rounded-xl border border-slate-200 px-3 text-slate-800">
+                </label>
+                <label class="grid min-w-44 gap-1 text-xs font-semibold text-slate-600">
+                    Triwulan
+                    <select v-model="filter.quarter" class="h-11 rounded-xl border border-slate-200 bg-white px-3 text-slate-800">
+                        <option value="">Semua Triwulan</option>
+                        <option :value="1">Triwulan I</option>
+                        <option :value="2">Triwulan II</option>
+                        <option :value="3">Triwulan III</option>
+                        <option :value="4">Triwulan IV</option>
+                    </select>
+                </label>
+            </div>
+            <div class="flex gap-2">
+                <button
+                    type="submit"
+                    :disabled="isFiltering"
+                    class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-100 px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-200 disabled:opacity-50"
+                >
+                    <ArrowPathIcon class="h-4 w-4" :class="isFiltering ? 'animate-spin' : ''" />
+                    <span>{{ isFiltering ? 'Memuat...' : 'Tampilkan' }}</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-purple-600 px-4 text-xs font-bold text-white transition hover:bg-purple-700"
+                    @click="openCreate"
+                >
+                    <PlusIcon class="h-4 w-4" />
+                    <span>Tambah Data</span>
+                </button>
+            </div>
+        </form>
 
-        <section class="upp-summary-grid"><article v-for="card in summaryCards" :key="card.label" class="upp-summary-card" :class="`tone-${card.tone}`"><span><component :is="card.icon" class="h-6 w-6" /></span><div><small>{{ card.label }}</small><strong>{{ formatNumber(card.value) }}</strong><p>{{ card.note }}</p></div></article></section>
+        <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <article v-for="card in summaryCards" :key="card.label" class="rounded-2xl bg-white p-5 shadow-sm">
+                <span class="grid h-11 w-11 place-items-center rounded-xl text-white" :class="card.tone">
+                    <component :is="card.icon" class="h-5 w-5" />
+                </span>
+                <p class="mt-4 text-[10px] font-bold uppercase tracking-wider text-slate-400">{{ card.label }}</p>
+                <strong class="mt-1 block text-3xl text-slate-900">{{ formatNumber(card.value) }}</strong>
+                <small class="mt-1 block text-[11px] text-slate-400">{{ card.note }}</small>
+            </article>
+        </section>
 
-        <section class="upp-chart-grid"><article class="upp-chart-card"><div class="upp-chart-head"><div><span>TREN TRIWULAN</span><h3>Pergerakan Laporan Pengaduan</h3></div><b>{{ reports.length }} periode</b></div><div v-if="isFiltering" class="upp-chart-skeleton"></div><VueApexCharts v-else-if="reports.length" type="area" height="340" :options="trendOptions" :series="trendSeries" /><div v-else class="upp-empty-chart">Belum ada data tren untuk tahun ini.</div></article><article class="upp-chart-card"><div class="upp-chart-head"><div><span>KOMPOSISI MEDIA</span><h3>Kanal Pengaduan</h3></div></div><div v-if="isFiltering" class="upp-chart-skeleton"></div><VueApexCharts v-else-if="mediaSeries.some(value => value > 0)" type="donut" height="340" :options="mediaOptions" :series="mediaSeries" /><div v-else class="upp-empty-chart">Belum ada data media pengaduan.</div></article></section>
+        <section class="grid gap-5 xl:grid-cols-[1.45fr_.55fr]">
+            <article class="rounded-2xl bg-white p-5 shadow-sm">
+                <div class="mb-4 flex items-center justify-between gap-2">
+                    <div>
+                        <p class="text-[10px] font-black uppercase tracking-wider text-purple-600">Tren Triwulan</p>
+                        <h2 class="mt-1 text-lg font-bold text-slate-900">Pergerakan Laporan Pengaduan</h2>
+                    </div>
+                    <span class="rounded-full bg-purple-50 px-3 py-1 text-[10px] font-bold text-purple-700">{{ reports.length }} periode</span>
+                </div>
+                <div v-if="isFiltering" class="h-80 animate-pulse rounded-xl bg-slate-100"></div>
+                <VueApexCharts v-else-if="reports.length" type="area" height="320" :options="trendOptions" :series="trendSeries" />
+                <div v-else class="grid h-72 place-items-center text-sm text-slate-400">Belum ada data tren untuk tahun ini.</div>
+            </article>
 
-        <section class="panel quality-data-table-panel upp-modern-table"><div class="panel-head"><div><span class="eyebrow">DAFTAR DATA</span><h2>Data UPP {{ filter.year }}</h2><p>Klik Edit untuk memperbarui rincian laporan pada periode tertentu.</p></div><span class="data-count">{{ reports.length }} data</span></div><div class="table-wrap quality-data-table-wrap"><table class="quality-data-table upp-data-table"><thead><tr><th>No.</th><th>Tahun</th><th>Periode</th><th>Jenis Aduan</th><th>Tujuan</th><th>Media</th><th>Tindak Lanjut</th><th>Aksi</th></tr></thead><tbody><tr v-for="(report, index) in reports" :key="report.id"><td>{{ index + 1 }}</td><td>{{ report.year }}</td><td><strong class="upp-period-badge">{{ report.period_label }}</strong></td><td><span class="upp-number-badge teal">{{ formatNumber(report.complaint_type_total) }}</span></td><td><span class="upp-number-badge indigo">{{ formatNumber(report.destination_total) }}</span></td><td><span class="upp-number-badge amber">{{ formatNumber(report.media_total) }}</span></td><td><span class="upp-number-badge rose">{{ formatNumber(report.follow_up_total) }}</span></td><td><div class="quality-table-actions"><button class="button secondary" type="button" @click="openEdit(report)">Edit</button><button class="button danger" type="button" :disabled="deletingId === report.id" @click="remove(report)">{{ deletingId === report.id ? 'Menghapus...' : 'Hapus' }}</button></div></td></tr><tr v-if="reports.length === 0"><td colspan="8"><div class="upp-empty-table"><ChatBubbleLeftRightIcon class="h-10 w-10" /><strong>Belum ada data UPP</strong><span>Tambahkan laporan pertama untuk tahun {{ filter.year }}.</span><button type="button" @click="openCreate">Tambah Data</button></div></td></tr></tbody></table></div></section>
+            <article class="rounded-2xl bg-white p-5 shadow-sm">
+                <div class="mb-4">
+                    <p class="text-[10px] font-black uppercase tracking-wider text-fuchsia-600">Komposisi Media</p>
+                    <h2 class="mt-1 text-lg font-bold text-slate-900">Kanal Pengaduan</h2>
+                </div>
+                <div v-if="isFiltering" class="h-80 animate-pulse rounded-xl bg-slate-100"></div>
+                <VueApexCharts v-else-if="mediaSeries.some(value => value > 0)" type="donut" height="320" :options="mediaOptions" :series="mediaSeries" />
+                <div v-else class="grid h-72 place-items-center text-sm text-slate-400">Belum ada data media pengaduan.</div>
+            </article>
+        </section>
 
-        <dialog ref="dialog" class="app-modal quality-edit-modal upp-modal" @click.self="closeDialog"><div class="modal-card"><div class="modal-head"><div><div class="flex items-center gap-2"><span class="eyebrow">{{ isEditing ? 'EDIT DATA' : 'INPUT BARU' }}</span><span v-if="isEditing" class="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-amber-700">Mode Edit Data Eksisting</span></div><h2>{{ isEditing ? `UPP · Triwulan ${form.quarter} ${form.year}` : 'Form Input Data UPP' }}</h2></div><button type="button" aria-label="Tutup" @click="closeDialog">×</button></div><div class="modal-body"><form class="upp-form pb-24" @submit.prevent="submit">
-            <div class="upp-form-section upp-accent-slate"><div class="upp-form-section-head"><span>1</span><div><strong>Periode Laporan</strong><small>Perubahan tahun atau triwulan otomatis memuat data yang sudah tersimpan.</small></div></div><div class="upp-form-grid two"><label><span>Tahun</span><input v-model.number="form.year" type="number" min="2000" max="2100" required><small v-if="errorFor('year')" class="field-error">{{ errorFor('year') }}</small></label><label><span>Triwulan</span><select v-model.number="form.quarter" required><option :value="1">Triwulan I</option><option :value="2">Triwulan II</option><option :value="3">Triwulan III</option><option :value="4">Triwulan IV</option></select><small v-if="errorFor('quarter')" class="field-error">{{ errorFor('quarter') }}</small></label></div></div>
-            <div v-for="group in groups" :key="group.key" class="upp-form-section" :class="`upp-accent-${group.accent}`"><div class="upp-form-section-head"><span>{{ group.number }}</span><div><strong>{{ group.title }}</strong><small>Masukkan bilangan bulat ≥ 0 untuk setiap kategori.</small></div></div><div class="upp-form-grid"><label v-for="([field, label]) in group.fields" :key="field"><span>{{ label }}</span><input v-model.number="form[field]" type="number" min="0" max="10000000" inputmode="numeric" required @blur="sanitizeInteger(field)"><small v-if="errorFor(field)" class="field-error">{{ errorFor(field) }}</small></label></div><div class="upp-group-total"><span>Total</span><strong>{{ formatNumber(totals[group.key]) }}</strong></div></div>
-            <div class="upp-balance-status" :class="isBalanced ? 'balanced' : 'unbalanced'" role="status"><strong>{{ isBalanced ? 'Data konsisten' : 'Perlu diperiksa' }}</strong><span>{{ balanceMessage }}</span><small v-if="errorFor('balance')" class="field-error">{{ errorFor('balance') }}</small></div>
-            <div class="upp-sticky-actions"><div><small>Total Keseluruhan</small><strong>{{ formatNumber(overallTotal) }}</strong></div><button class="button secondary" type="button" :disabled="isLoading" @click="resetCurrent">Reset</button><button class="button primary" type="submit" :disabled="isLoading || !isBalanced"><span v-if="isLoading" class="ajax-spinner" aria-hidden="true"></span>{{ isLoading ? 'Menyimpan...' : submitLabel }}</button></div>
-        </form></div></div></dialog>
+        <section class="overflow-hidden rounded-2xl bg-white shadow-sm">
+            <header class="flex flex-col gap-2 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <p class="text-[10px] font-black uppercase tracking-wider text-purple-600">Daftar Data</p>
+                    <h2 class="mt-1 text-lg font-bold text-slate-900">Data UPP {{ filter.year }}</h2>
+                </div>
+                <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{{ reports.length }} data</span>
+            </header>
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[850px] text-left text-xs">
+                    <thead class="bg-slate-50 text-slate-500">
+                        <tr>
+                            <th class="px-4 py-3">No.</th>
+                            <th class="px-4 py-3">Tahun</th>
+                            <th class="px-4 py-3">Periode</th>
+                            <th class="px-4 py-3 text-center">Jenis Aduan</th>
+                            <th class="px-4 py-3 text-center">Tujuan</th>
+                            <th class="px-4 py-3 text-center">Media</th>
+                            <th class="px-4 py-3 text-center">Tindak Lanjut</th>
+                            <th class="px-4 py-3">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="(report, index) in reports" :key="report.id" class="border-t border-slate-100 hover:bg-purple-50/30">
+                            <td class="px-4 py-3 text-slate-400">{{ index + 1 }}</td>
+                            <td class="px-4 py-3 font-semibold text-slate-700">{{ report.year }}</td>
+                            <td class="px-4 py-3"><span class="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-700">{{ report.period_label }}</span></td>
+                            <td class="px-4 py-3 text-center"><span class="inline-flex min-w-12 justify-center rounded-lg bg-teal-50 px-2 py-1 font-bold text-teal-700">{{ formatNumber(report.complaint_type_total) }}</span></td>
+                            <td class="px-4 py-3 text-center"><span class="inline-flex min-w-12 justify-center rounded-lg bg-indigo-50 px-2 py-1 font-bold text-indigo-700">{{ formatNumber(report.destination_total) }}</span></td>
+                            <td class="px-4 py-3 text-center"><span class="inline-flex min-w-12 justify-center rounded-lg bg-amber-50 px-2 py-1 font-bold text-amber-700">{{ formatNumber(report.media_total) }}</span></td>
+                            <td class="px-4 py-3 text-center"><span class="inline-flex min-w-12 justify-center rounded-lg bg-rose-50 px-2 py-1 font-bold text-rose-700">{{ formatNumber(report.follow_up_total) }}</span></td>
+                            <td class="px-4 py-3">
+                                <div class="flex gap-2">
+                                    <button type="button" class="rounded-lg bg-slate-100 p-2 text-slate-600 transition hover:bg-slate-200" title="Edit" @click="openEdit(report)">
+                                        <PencilSquareIcon class="h-4 w-4" />
+                                    </button>
+                                    <button type="button" class="rounded-lg bg-rose-50 p-2 text-rose-600 transition hover:bg-rose-100 disabled:opacity-40" title="Hapus" :disabled="deletingId === report.id" @click="remove(report)">
+                                        <TrashIcon class="h-4 w-4" />
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr v-if="reports.length === 0">
+                            <td colspan="8" class="px-4 py-16 text-center text-slate-400">
+                                <ChatBubbleLeftRightIcon class="mx-auto h-10 w-10 text-slate-300" />
+                                <strong class="mt-2 block text-sm text-slate-600">Belum ada data UPP</strong>
+                                <span class="mt-1 block text-xs">Tambahkan laporan pertama untuk tahun {{ filter.year }}.</span>
+                                <button type="button" class="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-4 py-2 text-xs font-bold text-white" @click="openCreate">
+                                    <PlusIcon class="h-4 w-4" />Tambah Data
+                                </button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
 
-        <Transition name="toast"><div v-if="notification.visible" class="ajax-notification visible" :class="notification.type"><span class="ajax-notification-icon">{{ notification.type === 'success' ? '✓' : '!' }}</span><span class="ajax-notification-copy"><strong>{{ notification.type === 'success' ? 'Berhasil' : 'Gagal' }}</strong><small>{{ notification.message }}</small></span><button type="button" aria-label="Tutup notifikasi" @click="notification.visible = false">×</button></div></Transition>
+        <div v-if="modalOpen" class="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4 backdrop-blur-xs" @click.self="closeDialog">
+            <form class="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" @submit.prevent="submit">
+                <header class="flex items-start justify-between border-b border-slate-100 p-5">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-[10px] font-black uppercase tracking-wider text-purple-600">{{ isEditing ? 'Edit Data' : 'Input Baru' }}</span>
+                            <span v-if="isEditing" class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">Mode Edit</span>
+                        </div>
+                        <h2 class="mt-1 text-xl font-bold text-slate-900">{{ isEditing ? `UPP · Triwulan ${form.quarter} ${form.year}` : 'Form Input Data UPP' }}</h2>
+                    </div>
+                    <button type="button" class="grid h-9 w-9 place-items-center rounded-lg bg-slate-100 text-slate-600" aria-label="Tutup" @click="closeDialog">
+                        <XMarkIcon class="h-5 w-5" />
+                    </button>
+                </header>
+
+                <div class="flex-1 space-y-4 overflow-y-auto p-5">
+                    <div class="rounded-2xl bg-slate-50 p-4">
+                        <div class="mb-3 flex items-center gap-3">
+                            <span class="grid h-8 w-8 place-items-center rounded-lg bg-slate-700 text-xs font-black text-white">1</span>
+                            <div>
+                                <strong class="block text-sm text-slate-800">Periode Laporan</strong>
+                                <small class="text-xs text-slate-400">Perubahan tahun atau triwulan otomatis memuat data yang tersimpan.</small>
+                            </div>
+                        </div>
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <label class="grid gap-1 text-xs font-semibold text-slate-600">
+                                Tahun
+                                <input v-model.number="form.year" type="number" min="2000" max="2100" required class="h-11 rounded-xl border border-slate-200 bg-white px-3 text-slate-800">
+                                <small v-if="errorFor('year')" class="text-rose-600">{{ errorFor('year') }}</small>
+                            </label>
+                            <label class="grid gap-1 text-xs font-semibold text-slate-600">
+                                Triwulan
+                                <select v-model.number="form.quarter" required class="h-11 rounded-xl border border-slate-200 bg-white px-3 text-slate-800">
+                                    <option :value="1">Triwulan I</option>
+                                    <option :value="2">Triwulan II</option>
+                                    <option :value="3">Triwulan III</option>
+                                    <option :value="4">Triwulan IV</option>
+                                </select>
+                                <small v-if="errorFor('quarter')" class="text-rose-600">{{ errorFor('quarter') }}</small>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div v-for="group in groups" :key="group.key" class="rounded-2xl p-4" :class="group.soft">
+                        <div class="mb-3 flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3">
+                                <span class="grid h-8 w-8 place-items-center rounded-lg text-xs font-black text-white" :class="group.badge">{{ group.number }}</span>
+                                <div>
+                                    <strong class="block text-sm text-slate-800">{{ group.title }}</strong>
+                                    <small class="text-xs text-slate-500">Masukkan bilangan bulat ≥ 0 untuk setiap kategori.</small>
+                                </div>
+                            </div>
+                            <span class="rounded-xl bg-white px-3 py-1.5 text-xs font-black text-slate-800 shadow-xs">Total: {{ formatNumber(totals[group.key]) }}</span>
+                        </div>
+                        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            <label v-for="([field, label]) in group.fields" :key="field" class="grid gap-1 text-xs font-semibold text-slate-600">
+                                <span>{{ label }}</span>
+                                <input
+                                    v-model.number="form[field]"
+                                    type="number"
+                                    min="0"
+                                    max="10000000"
+                                    inputmode="numeric"
+                                    required
+                                    class="h-11 rounded-xl border border-slate-200 bg-white px-3 text-slate-800"
+                                    @blur="sanitizeInteger(field)"
+                                >
+                                <small v-if="errorFor(field)" class="text-rose-600">{{ errorFor(field) }}</small>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="rounded-xl p-4 text-xs" :class="isBalanced ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'" role="status">
+                        <strong class="block text-sm">{{ isBalanced ? 'Data konsisten' : 'Perlu diperiksa' }}</strong>
+                        <span class="mt-0.5 block">{{ balanceMessage }}</span>
+                        <small v-if="errorFor('balance')" class="mt-1 block font-bold text-rose-700">{{ errorFor('balance') }}</small>
+                    </div>
+                </div>
+
+                <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/80 px-5 py-4">
+                    <div>
+                        <small class="block text-[10px] font-bold uppercase text-slate-400">Total Keseluruhan</small>
+                        <strong class="text-xl text-slate-900">{{ formatNumber(overallTotal) }}</strong>
+                    </div>
+                    <div class="flex gap-2">
+                        <button type="button" class="rounded-xl bg-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-300 disabled:opacity-50" :disabled="isLoading" @click="resetCurrent">Reset</button>
+                        <button type="submit" class="inline-flex items-center gap-2 rounded-xl bg-purple-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-purple-700 disabled:opacity-50" :disabled="isLoading || !isBalanced">
+                            <span v-if="isLoading" class="ajax-spinner" aria-hidden="true"></span>
+                            <span>{{ isLoading ? 'Menyimpan...' : submitLabel }}</span>
+                        </button>
+                    </div>
+                </footer>
+            </form>
+        </div>
+
+        <Transition name="toast">
+            <div v-if="notification.visible" class="ajax-notification visible" :class="notification.type">
+                <span class="ajax-notification-icon">{{ notification.type === 'success' ? '✓' : '!' }}</span>
+                <span class="ajax-notification-copy">
+                    <strong>{{ notification.type === 'success' ? 'Berhasil' : 'Gagal' }}</strong>
+                    <small>{{ notification.message }}</small>
+                </span>
+                <button type="button" aria-label="Tutup notifikasi" @click="notification.visible = false">×</button>
+            </div>
+        </Transition>
     </div>
 </template>

@@ -77,6 +77,14 @@ if (qualityManagementRoot) {
     }).catch((error) => { console.error('Vue quality management failed to mount.', error); showVueMountError(qualityManagementRoot, 'Halaman input mutu tidak dapat dijalankan.'); });
 }
 
+const innovationManagementRoot = document.querySelector('[data-innovation-management-vue-root]');
+if (innovationManagementRoot) {
+    Promise.all([import('vue'), import('./components/innovation/InnovationManagementApp.vue')]).then(([{ createApp }, module]) => {
+        const props = JSON.parse(document.querySelector('[data-innovation-management-initial-state]')?.textContent || '{}');
+        createApp(module.default, props).mount(innovationManagementRoot);
+    }).catch((error) => { console.error('Vue innovation management failed to mount.', error); showVueMountError(innovationManagementRoot, 'Halaman input data inovasi tidak dapat dijalankan.'); });
+}
+
 const adminMounts = [
     ['[data-admin-access-vue-root]', '[data-admin-access-initial-state]', () => import('./components/admin/AdminAccessApp.vue')],
     ['[data-admin-branding-vue-root]', '[data-admin-branding-initial-state]', () => import('./components/admin/AdminBrandingApp.vue')],

@@ -15,7 +15,7 @@ class OutpatientGeneralRevenueTest extends TestCase
     {
         config(['simrs.general_payer_codes' => ['A09']]);
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(19)->andReturnUsing(function (string $query, array $bindings = []): Collection {
+            $mock->shouldReceive('select')->times(21)->andReturnUsing(function (string $query, array $bindings = []): Collection {
                 if (str_contains($query, "'Tindakan Dokter'")) {
                     $this->assertStringContainsString('r.kd_pj IN (?)', $query);
                     $this->assertStringContainsString('x.tgl_perawatan>=?', $query);

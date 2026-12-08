@@ -88,7 +88,8 @@ class ServiceVolumeReport
             CASE
                 WHEN rm.no_rawat IS NULL THEN 'Datang Sendiri'
                 WHEN LOWER(TRIM(COALESCE(rm.perujuk, ''))) REGEXP '(^|[^a-z])(rumah[[:space:]]*sakit|rumkit|rsud|rsup|rsi|rsia|rs)([^a-z]|$)' THEN 'Rumah Sakit'
-                WHEN LOWER(TRIM(COALESCE(rm.perujuk, ''))) REGEXP '(^|[^a-z])(klinik|praktek|praktik|dokter|dr)([^a-z]|$)' THEN 'Klinik'
+                WHEN LOWER(TRIM(COALESCE(rm.perujuk, ''))) REGEXP '(^|[^a-z])(dokter|drg|dr|praktek|praktik|klinik[[:space:]]*pribadi)([^a-z]|$)' THEN 'Dokter Praktek'
+                WHEN LOWER(TRIM(COALESCE(rm.perujuk, ''))) REGEXP '(^|[^a-z])(klinik)([^a-z]|$)' THEN 'Klinik'
                 WHEN LOWER(TRIM(COALESCE(rm.perujuk, ''))) REGEXP '(^|[^a-z])(puskesmas|pustu|pkm|kota[[:space:]]*mataram|mataram|lombok[[:space:]]*barat|lobar|lombok[[:space:]]*tengah|loteng|lombok[[:space:]]*timur|lotim|lombok[[:space:]]*utara|klu|sumbawa[[:space:]]*barat|ksb|sumbawa|dompu|kota[[:space:]]*bima|bima)([^a-z]|$)' THEN 'Puskesmas'
                 ELSE 'Lainnya'
             END
@@ -110,6 +111,7 @@ class ServiceVolumeReport
         $topBillingActions = $this->simrs->select("SELECT billing.label, SUM(billing.total) AS total FROM (SELECT CONCAT(j.kd_jenis_prw, ' - ', j.nm_perawatan) AS label, COUNT(*) AS total FROM rawat_jl_dr x INNER JOIN jns_perawatan j ON j.kd_jenis_prw = x.kd_jenis_prw INNER JOIN reg_periksa r ON r.no_rawat = x.no_rawat WHERE {$where} AND r.status_lanjut = 'Ralan' GROUP BY j.kd_jenis_prw, j.nm_perawatan UNION ALL SELECT CONCAT(j.kd_jenis_prw, ' - ', j.nm_perawatan), COUNT(*) FROM rawat_jl_pr x INNER JOIN jns_perawatan j ON j.kd_jenis_prw = x.kd_jenis_prw INNER JOIN reg_periksa r ON r.no_rawat = x.no_rawat WHERE {$where} AND r.status_lanjut = 'Ralan' GROUP BY j.kd_jenis_prw, j.nm_perawatan UNION ALL SELECT CONCAT(j.kd_jenis_prw, ' - ', j.nm_perawatan), COUNT(*) FROM rawat_jl_drpr x INNER JOIN jns_perawatan j ON j.kd_jenis_prw = x.kd_jenis_prw INNER JOIN reg_periksa r ON r.no_rawat = x.no_rawat WHERE {$where} AND r.status_lanjut = 'Ralan' GROUP BY j.kd_jenis_prw, j.nm_perawatan) billing GROUP BY billing.label ORDER BY total DESC, billing.label LIMIT 10", [...$dates, ...$dates, ...$dates]);
         $estimatedRevenue = $this->generalOutpatientRevenue($dates[1], $dates[2]);
         $demographics = $this->outpatientDemographics($where, $dates);
+        $mobileJkn = $this->outpatientMobileJkn($dates, $total);
         $patientTypeTotals = collect($patientTypeClinic);
         $genderTotals = collect($genderClinic);
 
@@ -123,6 +125,7 @@ class ServiceVolumeReport
                 'Pasien perempuan' => (int) $genderTotals->sum('perempuan'),
                 'Estimasi pendapatan pasien umum' => (float) $estimatedRevenue->sum('total'),
             ],
+            'mjkn' => $mobileJkn['summary'],
             'sections' => [
                 $this->section('Pelayanan Per Cara Bayar', $payer),
                 $this->section('Pelayanan Per Dokter', $doctor),
@@ -140,6 +143,133 @@ class ServiceVolumeReport
                 $this->section('10 Tindakan Billing Terbanyak Rawat Jalan', $topBillingActions),
                 $this->detailSection('Estimasi Pendapatan Rawat Jalan Pasien Umum', ['komponen' => 'Komponen Pemeriksaan', 'total' => 'Estimasi Pendapatan'], $estimatedRevenue),
                 ...$demographics,
+                ...$mobileJkn['sections'],
+            ],
+        ];
+    }
+
+    private function outpatientMobileJkn(array $dates, int $outpatientTotal): array
+    {
+        $bookingDates = [$dates[1], $dates[2]];
+
+        try {
+            $bookings = $this->simrs->select(
+                "SELECT COALESCE(NULLIF(TRIM(p.nm_poli), ''), NULLIF(TRIM(m.kodepoli), ''), 'Tidak diketahui') AS poli,
+                    COALESCE(NULLIF(TRIM(m.status), ''), 'Belum') AS status,
+                    COALESCE(NULLIF(TRIM(m.jeniskunjungan), ''), 'Tidak diketahui') AS jenis_kunjungan,
+                    COUNT(*) AS total
+                FROM referensi_mobilejkn_bpjs m
+                LEFT JOIN reg_periksa r ON r.no_rawat = m.no_rawat
+                LEFT JOIN poliklinik p ON p.kd_poli = r.kd_poli
+                WHERE m.tanggalperiksa >= ? AND m.tanggalperiksa < ?
+                GROUP BY poli, status, jenis_kunjungan",
+                $bookingDates
+            );
+        } catch (\Throwable) {
+            $bookings = collect();
+        }
+
+        try {
+            $taskRows = $this->simrs->select(
+                'SELECT CAST(t.taskid AS CHAR) AS task_id,
+                    COUNT(DISTINCT t.no_rawat) AS total,
+                    COUNT(DISTINCT CASE WHEN m.no_rawat IS NOT NULL THEN t.no_rawat END) AS mjkn,
+                    COUNT(DISTINCT CASE WHEN m.no_rawat IS NULL THEN t.no_rawat END) AS non_mjkn
+                FROM referensi_mobilejkn_bpjs_taskid t
+                INNER JOIN reg_periksa r ON r.no_rawat = t.no_rawat
+                LEFT JOIN referensi_mobilejkn_bpjs m ON m.no_rawat = t.no_rawat
+                WHERE r.kd_poli <> ? AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ?
+                GROUP BY t.taskid
+                ORDER BY CAST(t.taskid AS UNSIGNED)',
+                $dates
+            );
+        } catch (\Throwable) {
+            $taskRows = collect();
+        }
+
+        $bookings = collect($bookings);
+        $totalBooking = (int) $bookings->sum('total');
+        $checkin = (int) $bookings->filter(fn ($row) => strcasecmp((string) ($row->status ?? ''), 'Checkin') === 0)->sum('total');
+        $belum = (int) $bookings->filter(fn ($row) => strcasecmp((string) ($row->status ?? ''), 'Belum') === 0)->sum('total');
+        $batal = (int) $bookings->filter(fn ($row) => strcasecmp((string) ($row->status ?? ''), 'Batal') === 0)->sum('total');
+        $onsite = max(0, $outpatientTotal - $checkin);
+        $adoptionRate = $outpatientTotal > 0 ? round(($checkin / $outpatientTotal) * 100, 1) : 0.0;
+
+        $statusRows = collect([
+            (object) ['label' => 'MJKN Check-in', 'total' => $checkin],
+            (object) ['label' => 'MJKN Belum Check-in', 'total' => $belum],
+            (object) ['label' => 'MJKN Batal', 'total' => $batal],
+            (object) ['label' => 'Non-MJKN / Onsite', 'total' => $onsite],
+        ])->filter(fn (object $row) => $row->total > 0)->values();
+
+        $visitTypeRows = $bookings
+            ->groupBy(fn ($row) => (string) ($row->jenis_kunjungan ?? 'Tidak diketahui'))
+            ->map(fn ($items, string $label) => (object) ['label' => $label, 'total' => (int) $items->sum('total')])
+            ->sortByDesc('total')
+            ->values();
+
+        $byPoli = $bookings
+            ->groupBy(fn ($row) => (string) ($row->poli ?? 'Tidak diketahui'))
+            ->map(function ($items, string $poli): object {
+                $poliCheckin = (int) $items->filter(fn ($row) => strcasecmp((string) ($row->status ?? ''), 'Checkin') === 0)->sum('total');
+                $poliBelum = (int) $items->filter(fn ($row) => strcasecmp((string) ($row->status ?? ''), 'Belum') === 0)->sum('total');
+                $poliBatal = (int) $items->filter(fn ($row) => strcasecmp((string) ($row->status ?? ''), 'Batal') === 0)->sum('total');
+
+                return (object) [
+                    'poli' => $poli,
+                    'checkin' => $poliCheckin,
+                    'belum' => $poliBelum,
+                    'batal' => $poliBatal,
+                    'total' => (int) $items->sum('total'),
+                ];
+            })
+            ->sortByDesc('total')
+            ->values();
+
+        $taskLabels = [
+            '1' => 'Task ID 1 - Mulai Tunggu Admisi',
+            '2' => 'Task ID 2 - Mulai Layan Admisi',
+            '3' => 'Task ID 3 - Mulai Tunggu Poli',
+            '4' => 'Task ID 4 - Mulai Layan Poli',
+            '5' => 'Task ID 5 - Selesai Poli / Tunggu Farmasi',
+            '6' => 'Task ID 6 - Mulai Layan Farmasi',
+            '7' => 'Task ID 7 - Selesai Layan Farmasi',
+            '99' => 'Task ID 99 - Batal / Tidak Hadir',
+        ];
+
+        $taskByCode = collect($taskRows)->keyBy(fn ($row) => (string) ($row->task_id ?? ''));
+        $taskFormatted = collect($taskLabels)->map(function (string $label, string $code) use ($taskByCode): object {
+            $match = $taskByCode->get($code);
+
+            return (object) [
+                'code' => $code,
+                'tahap' => $label,
+                'mjkn' => (int) ($match->mjkn ?? 0),
+                'non_mjkn' => (int) ($match->non_mjkn ?? 0),
+                'total' => (int) ($match->total ?? 0),
+            ];
+        })->values();
+
+        $nonZeroTasks = $taskFormatted->filter(fn (object $row) => $row->total > 0)->values();
+
+        return [
+            'summary' => [
+                'totalBooking' => $totalBooking,
+                'checkin' => $checkin,
+                'belum' => $belum,
+                'batal' => $batal,
+                'onsite' => $onsite,
+                'adoptionRate' => $adoptionRate,
+                'taskCoverage' => (int) $taskFormatted->whereNotIn('code', ['99'])->max('total'),
+                'taskCompleted' => (int) ($taskFormatted->firstWhere('code', '7')->total ?? 0),
+                'taskIds' => $taskFormatted->all(),
+                'byPoli' => $byPoli->all(),
+                'visitTypes' => $visitTypeRows->all(),
+            ],
+            'sections' => [
+                $this->section('Penggunaan Mobile JKN (MJKN) Rawat Jalan', $statusRows),
+                $this->detailSection('Penggunaan MJKN Per Poliklinik', ['poli' => 'Poliklinik', 'checkin' => 'Check-in', 'belum' => 'Belum', 'batal' => 'Batal', 'total' => 'Total'], $byPoli),
+                $this->detailSection('Task ID Bridging Antrian Online (BPJS)', ['tahap' => 'Task ID & Tahapan', 'mjkn' => 'MJKN', 'non_mjkn' => 'Non-MJKN', 'total' => 'Total'], $nonZeroTasks),
             ],
         ];
     }

@@ -19,13 +19,33 @@ class DashboardStatisticsTest extends TestCase
         $queries = [];
 
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock) use (&$queries): void {
-            $mock->shouldReceive('select')->times(4)->andReturnUsing(function (string $query) use (&$queries): Collection {
+            $mock->shouldReceive('select')->times(7)->andReturnUsing(function (string $query) use (&$queries): Collection {
                 $queries[] = $query;
+                if (str_contains($query, 'satu_sehat_encounter')) {
+                    return collect([
+                        (object) ['bucket' => '2026-11', 'unit' => 'Poli Umum', 'instalasi' => 'Rawat Jalan', 'total_kunjungan' => 100, 'terkirim' => 80],
+                        (object) ['bucket' => '2026-11', 'unit' => 'IGD', 'instalasi' => 'IGD', 'total_kunjungan' => 24, 'terkirim' => 12],
+                        (object) ['bucket' => '2026-11', 'unit' => 'Poli Anak', 'instalasi' => 'Rawat Jalan', 'total_kunjungan' => 20, 'terkirim' => 0],
+                    ]);
+                }
                 if (str_contains($query, 'DATE_FORMAT(r.tgl_registrasi')) {
                     return collect([(object) ['bucket' => '2026-11', 'ralan' => 120, 'igd' => 24]]);
                 }
                 if (str_contains($query, 'DATE_FORMAT(ki.tgl_masuk')) {
                     return collect([(object) ['bucket' => '2026-11', 'ranap' => 18]]);
+                }
+                if (str_contains($query, 'referensi_mobilejkn_bpjs_taskid')) {
+                    return collect([
+                        (object) ['task_id' => '3', 'total' => 90, 'mjkn' => 48, 'non_mjkn' => 42],
+                        (object) ['task_id' => '7', 'total' => 75, 'mjkn' => 40, 'non_mjkn' => 35],
+                    ]);
+                }
+                if (str_contains($query, 'referensi_mobilejkn_bpjs')) {
+                    return collect([
+                        (object) ['bucket' => '2026-11', 'poli' => 'Poli Umum', 'status' => 'Checkin', 'jenis_kunjungan' => '3 (Kontrol)', 'total' => 48],
+                        (object) ['bucket' => '2026-11', 'poli' => 'Poli Umum', 'status' => 'Belum', 'jenis_kunjungan' => '3 (Kontrol)', 'total' => 8],
+                        (object) ['bucket' => '2026-11', 'poli' => 'Poli Anak', 'status' => 'Batal', 'jenis_kunjungan' => '1 (Rujukan FKTP)', 'total' => 4],
+                    ]);
                 }
                 if (str_contains($query, 'ralan_today')) {
                     return collect([(object) ['ralan_today' => 5, 'igd_today' => 2, 'ralan_month' => 120, 'igd_month' => 24, 'ralan_year' => 900, 'igd_year' => 180, 'ralan_previous_month' => 100, 'igd_previous_month' => 20, 'ralan_previous_year' => 800, 'igd_previous_year' => 160]]);
@@ -41,6 +61,30 @@ class DashboardStatisticsTest extends TestCase
         $this->assertSame(0, $result['series'][0]['ralan']);
         $this->assertSame(120, $result['series'][10]['ralan']);
         $this->assertSame(18, $result['series'][10]['ranap']);
+        $this->assertSame(60, $result['series'][10]['mjkn_booking']);
+        $this->assertSame(48, $result['series'][10]['mjkn_checkin']);
+        $this->assertSame(4, $result['series'][10]['mjkn_batal']);
+        $this->assertSame(92, $result['series'][10]['satusehat_sent']);
+        $this->assertSame(144, $result['series'][10]['satusehat_total']);
+        $this->assertSame(63.9, $result['series'][10]['satusehat_percentage']);
+        $this->assertSame(92, $result['satusehat']['totalSent']);
+        $this->assertSame(144, $result['satusehat']['totalVisits']);
+        $this->assertSame(52, $result['satusehat']['unsent']);
+        $this->assertSame(63.9, $result['satusehat']['percentage']);
+        $this->assertSame(2, $result['satusehat']['activeUnitsCount']);
+        $this->assertSame(3, $result['satusehat']['totalUnitsCount']);
+        $this->assertCount(2, $result['satusehat']['byUnit']);
+        $this->assertCount(2, $result['satusehat']['byInstalasi']);
+        $this->assertSame('Poli Umum', $result['satusehat']['byUnit'][0]->unit);
+        $this->assertSame(40.0, $result['summary']['mjkn_adoption_rate']);
+        $this->assertSame(60, $result['mjkn']['totalBooking']);
+        $this->assertSame(48, $result['mjkn']['checkin']);
+        $this->assertSame(8, $result['mjkn']['belum']);
+        $this->assertSame(4, $result['mjkn']['batal']);
+        $this->assertSame(90, $result['mjkn']['taskCoverage']);
+        $this->assertSame(75, $result['mjkn']['taskCompleted']);
+        $this->assertCount(8, $result['mjkn']['taskIds']);
+        $this->assertCount(2, $result['mjkn']['byPoli']);
         $this->assertSame(5, $result['summary']['ralan_today']);
         $this->assertTrue(collect($queries)->contains(fn (string $query) => str_contains($query, 'NOT EXISTS')));
         $this->assertTrue(collect($queries)->filter(fn (string $query) => str_contains($query, 'kamar_inap'))->every(fn (string $query) => str_contains($query, "stts_pulang <> 'Pindah Kamar'")));
@@ -56,12 +100,26 @@ class DashboardStatisticsTest extends TestCase
         Cache::store('array')->flush();
 
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(4)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(7)->andReturnUsing(function (string $query): Collection {
+                if (str_contains($query, 'satu_sehat_encounter')) {
+                    return collect([
+                        (object) ['bucket' => '2026-11-02', 'unit' => 'Poli Umum', 'instalasi' => 'Rawat Jalan', 'total_kunjungan' => 9, 'terkirim' => 6],
+                    ]);
+                }
                 if (str_contains($query, 'DATE_FORMAT(r.tgl_registrasi')) {
                     return collect([(object) ['bucket' => '2026-11-02', 'ralan' => 7, 'igd' => 2]]);
                 }
                 if (str_contains($query, 'DATE_FORMAT(ki.tgl_masuk')) {
                     return collect([(object) ['bucket' => '2026-11-02', 'ranap' => 1]]);
+                }
+                if (str_contains($query, 'referensi_mobilejkn_bpjs_taskid')) {
+                    return collect([(object) ['task_id' => '3', 'total' => 5, 'mjkn' => 3, 'non_mjkn' => 2]]);
+                }
+                if (str_contains($query, 'referensi_mobilejkn_bpjs')) {
+                    return collect([
+                        (object) ['bucket' => '2026-11-02', 'poli' => 'Poli Umum', 'status' => 'Checkin', 'jenis_kunjungan' => '1 (Rujukan FKTP)', 'total' => 3],
+                        (object) ['bucket' => '2026-11-02', 'poli' => 'Poli Umum', 'status' => 'Batal', 'jenis_kunjungan' => '1 (Rujukan FKTP)', 'total' => 1],
+                    ]);
                 }
                 if (str_contains($query, 'ralan_today')) {
                     return collect([(object) ['ralan_selected' => 7, 'igd_selected' => 2, 'ralan_previous_selected' => 5, 'igd_previous_selected' => 1]]);
@@ -82,6 +140,12 @@ class DashboardStatisticsTest extends TestCase
 
         $this->assertCount(3, $result['series']);
         $this->assertSame(7, $result['series'][1]['ralan']);
+        $this->assertSame(4, $result['series'][1]['mjkn_booking']);
+        $this->assertSame(3, $result['series'][1]['mjkn_checkin']);
+        $this->assertSame(6, $result['series'][1]['satusehat_sent']);
+        $this->assertSame(66.7, $result['series'][1]['satusehat_percentage']);
+        $this->assertSame(4, $result['summary']['mjkn_booking_total']);
+        $this->assertSame(3, $result['summary']['mjkn_checkin_total']);
         $this->assertSame(7, $result['summary']['ralan_selected']);
         $this->assertSame(5, $result['summary']['ralan_previous_selected']);
     }

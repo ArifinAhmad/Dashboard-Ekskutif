@@ -86,6 +86,7 @@ class DashboardController extends Controller
             'capabilities' => [
                 'manageTargets' => $request->user()->hasPermission('admin.manage'),
                 'viewServiceReports' => $request->user()->hasPermission('service.view'),
+                'viewFinancial' => $request->user()->hasPermission('cashier.view'),
             ],
         ];
 

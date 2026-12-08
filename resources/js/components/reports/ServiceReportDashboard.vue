@@ -1,11 +1,13 @@
 <script setup>
-import VueApexCharts from 'vue3-apexcharts';
-import { computed, ref, watch } from 'vue';
-import { ArrowDownTrayIcon, ArrowPathIcon, CalendarDaysIcon, ChartBarIcon, ExclamationTriangleIcon, EyeIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { ArrowDownTrayIcon, ArrowPathIcon, BarsArrowDownIcon, BarsArrowUpIcon, CalendarDaysIcon, ChartBarIcon, ExclamationTriangleIcon, EyeIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import { ArrowDownRightIcon, ArrowUpRightIcon } from '@heroicons/vue/24/solid';
-import PatientGeographyMap from './PatientGeographyMap.vue';
+import MjknSummaryPanel from '../shared/MjknSummaryPanel.vue';
 
-const props = defineProps({ module: String, report: String, title: String, connected: Boolean, from: String, to: String, summary: Object, sections: Array, routes: Object });
+const VueApexCharts = defineAsyncComponent(() => import('vue3-apexcharts'));
+const PatientGeographyMap = defineAsyncComponent(() => import('./PatientGeographyMap.vue'));
+
+const props = defineProps({ module: String, report: String, title: String, connected: Boolean, from: String, to: String, summary: Object, mjkn: { type: Object, default: null }, sections: Array, routes: Object });
 const period = ref('all');
 const selectedSection = ref(0);
 const detail = ref(null);
@@ -13,6 +15,8 @@ const fromDate = ref(props.from);
 const toDate = ref(props.to);
 const loading = ref(false);
 const topTab = ref('disease');
+const sortDirection = ref('desc');
+const topSortDirection = ref('desc');
 const moduleTone = computed(() => props.report === 'rawat-inap' ? { main: '#6366f1', soft: 'from-indigo-600 to-violet-500', label: 'Rawat Inap' } : props.report === 'igd' ? { main: '#f43f5e', soft: 'from-rose-600 to-orange-500', label: 'Gawat Darurat' } : { main: '#0d9488', soft: 'from-teal-600 to-emerald-500', label: 'Rawat Jalan' });
 const topSections = computed(() => props.report === 'rawat-jalan' ? {
     disease: (props.sections || []).find((section) => section.title.includes('Penyakit Terbanyak')),
@@ -21,7 +25,11 @@ const topSections = computed(() => props.report === 'rawat-jalan' ? {
 } : {});
 const topSectionIds = computed(() => new Set(Object.values(topSections.value).filter(Boolean).map((section) => section.id)));
 const activeTopSection = computed(() => topSections.value[topTab.value] || null);
-const activeTopRows = computed(() => activeTopSection.value?.rows || []);
+const activeTopRows = computed(() => {
+    const list = [...(activeTopSection.value?.rows || [])];
+    const dir = topSortDirection.value === 'asc' ? 1 : -1;
+    return list.sort((a, b) => (Number(a.values?.[0]?.value || 0) - Number(b.values?.[0]?.value || 0)) * dir || String(a.label || '').localeCompare(String(b.label || ''), 'id'));
+});
 const topMaximum = computed(() => Math.max(1, ...activeTopRows.value.map((row) => Number(row.values?.[0]?.value || 0))));
 const chartableSections = computed(() => (props.sections || []).filter((section) => {
     const categories = Array.isArray(section.categories) ? section.categories : [];
@@ -30,7 +38,23 @@ const chartableSections = computed(() => (props.sections || []).filter((section)
 }));
 const filteredSections = computed(() => chartableSections.value.filter((section) => period.value === 'all' || section.periodGroup === period.value));
 const activeSection = computed(() => filteredSections.value[selectedSection.value] || null);
-const activeRows = computed(() => activeSection.value?.rows || []);
+const isChronologicalSection = (section) => ['daily', 'monthly'].includes(section?.periodGroup);
+const rowPrimaryValue = (row) => Math.max(0, ...(row?.values || []).map((value) => Number(value.value || 0)));
+const sortedSectionOrder = (section, direction) => {
+    const rows = Array.isArray(section?.rows) ? section.rows : [];
+    const indices = rows.map((_row, index) => index);
+    if (!section || isChronologicalSection(section)) return indices;
+    const dir = direction === 'asc' ? 1 : -1;
+    return indices.sort((a, b) => {
+        const diff = (rowPrimaryValue(rows[a]) - rowPrimaryValue(rows[b])) * dir;
+        return diff !== 0 ? diff : String(rows[a]?.label || '').localeCompare(String(rows[b]?.label || ''), 'id');
+    });
+};
+const activeOrder = computed(() => sortedSectionOrder(activeSection.value, sortDirection.value));
+const activeRows = computed(() => {
+    const rows = activeSection.value?.rows || [];
+    return activeOrder.value.map((index) => rows[index]).filter(Boolean);
+});
 const activeMaximum = computed(() => Math.max(1, ...activeRows.value.map((row) => Math.max(...(row.values || []).map((value) => Number(value.value || 0))))));
 const isGeographySection = (section) => Boolean(section?.title?.includes('Geografis Pasien'));
 const isGeography = computed(() => isGeographySection(activeSection.value));
@@ -40,16 +64,26 @@ const toggleGeography = (label) => {
 };
 const summaryCards = computed(() => Object.entries(props.summary || {}).slice(0, 6));
 const formatValue = (value, format = 'number') => format === 'currency' ? `Rp ${Number(value).toLocaleString('id-ID')}` : Number(value).toLocaleString('id-ID');
-const normalizedCategories = (section) => Array.isArray(section.categories) ? section.categories.map((value) => String(value ?? '-')) : [];
-const normalizedSeries = (section) => Array.isArray(section.series) ? section.series.map((series) => ({
-    name: String(series.name || 'Jumlah'),
-    data: Array.isArray(series.data) ? series.data.map((value) => Number.isFinite(Number(value)) ? Number(value) : 0) : [],
-})) : [];
+const normalizedCategories = (section) => {
+    const raw = Array.isArray(section.categories) ? section.categories.map((value) => String(value ?? '-')) : [];
+    const order = section === activeSection.value ? activeOrder.value : sortedSectionOrder(section, sortDirection.value);
+    return order.length === raw.length ? order.map((index) => raw[index]) : raw;
+};
+const normalizedSeries = (section) => {
+    const order = section === activeSection.value ? activeOrder.value : sortedSectionOrder(section, sortDirection.value);
+    return Array.isArray(section.series) ? section.series.map((series) => {
+        const rawData = Array.isArray(series.data) ? series.data.map((value) => Number.isFinite(Number(value)) ? Number(value) : 0) : [];
+        return {
+            name: String(series.name || 'Jumlah'),
+            data: order.length === rawData.length ? order.map((index) => rawData[index]) : rawData,
+        };
+    }) : [];
+};
 const hasChartData = (section) => normalizedCategories(section).length > 0 && normalizedSeries(section).some((series) => series.data.length > 0);
 const safeChartType = () => 'area';
 const chartHeight = () => 380;
 const chartOptions = (section) => ({
-    chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', foreColor: '#64748b' },
+    chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', foreColor: '#64748b', animations: { enabled: true, speed: 240, dynamicAnimation: { enabled: false } } },
     colors: [section.color, '#6366f1', '#f59e0b', '#f43f5e'],
     stroke: { curve: 'smooth', width: 3 },
     fill: { type: 'gradient', gradient: { opacityFrom: .38, opacityTo: .06, stops: [0, 88, 100] } },
@@ -96,10 +130,12 @@ watch(selectedSection, () => { selectedGeography.value = ''; });
             <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p class="text-[10px] font-black uppercase tracking-wider" :style="{ color: moduleTone.main }">Visualisasi Data</p><strong class="text-sm text-slate-800">Pilih tab untuk melihat rincian</strong></div><div class="flex flex-wrap rounded-xl bg-slate-100 p-1"><button v-for="option in [['all','Semua'],['daily','Harian'],['monthly','Bulanan']]" :key="option[0]" class="rounded-lg px-4 py-2 text-xs font-bold" :class="period === option[0] ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'" @click="setPeriod(option[0])">{{ option[1] }}</button></div></div><div class="mt-4 flex flex-wrap gap-2"><button v-for="(section, index) in filteredSections" :key="section.id" class="rounded-xl px-4 py-2 text-xs font-bold transition" :class="selectedSection === index ? 'text-white shadow' : 'border border-slate-200 bg-slate-50 text-slate-500'" :style="selectedSection === index ? { background: section.color } : {}" @click="selectedSection = index">{{ section.title }}</button></div></section>
 
             <section v-if="loading" class="h-96 animate-pulse rounded-2xl bg-slate-100"></section>
-            <section v-else-if="activeSection" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header class="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><span class="text-[9px] font-black uppercase tracking-wider" :style="{ color: activeSection.color }">{{ isGeography ? 'Peta Sebaran Geografis' : safeChartType(activeSection) }}</span><h2 class="mt-1 text-xl font-bold text-slate-900">{{ activeSection.title }}</h2><p class="mt-1 text-xs text-slate-400">{{ activeRows.length }} kategori · total {{ formatValue(activeSection.value, activeSection.format) }}</p></div><button class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50" @click="detail = activeSection"><EyeIcon class="h-4 w-4" />Lihat Detail Lengkap</button></header><div class="grid lg:grid-cols-[1.15fr_.85fr]"><div class="min-w-0 border-b border-slate-100 p-4 lg:border-b-0 lg:border-r"><PatientGeographyMap v-if="isGeography" :rows="activeRows" :accent-color="activeSection.color" :selected-region="selectedGeography" @select-region="toggleGeography" /><VueApexCharts v-else-if="hasChartData(activeSection)" :type="safeChartType(activeSection)" :height="Math.min(560, chartHeight(activeSection))" :options="chartOptions(activeSection)" :series="chartSeries(activeSection)" /><div v-else class="grid h-72 place-items-center text-sm text-slate-400">Belum ada seri numerik.</div></div><div class="max-h-[560px] divide-y divide-slate-100 overflow-auto"><article v-for="(row, index) in activeRows" :key="row.label" class="grid grid-cols-[30px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 transition" :class="isGeography ? (selectedGeography === row.label ? 'cursor-pointer bg-orange-50/80' : 'cursor-pointer hover:bg-slate-50') : ''" @click="isGeography && toggleGeography(row.label)"><span class="grid h-7 w-7 place-items-center rounded-lg text-[10px] font-black text-white" :style="{ background: isGeography && selectedGeography === row.label ? '#ea580c' : activeSection.color }">{{ index + 1 }}</span><div class="min-w-0"><strong class="block truncate text-xs text-slate-700" :title="row.label">{{ row.label }}</strong><div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><i class="block h-full rounded-full" :style="{ width: `${Math.max(3, Math.max(...row.values.map(value => Number(value.value || 0))) / activeMaximum * 100)}%`, background: isGeography && selectedGeography === row.label ? '#ea580c' : activeSection.color }"></i></div></div><b class="text-xs text-slate-900">{{ formatValue(row.values?.[0]?.value || 0, row.values?.[0]?.format) }}</b></article></div></div></section>
+            <section v-else-if="activeSection" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header class="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><span class="text-[9px] font-black uppercase tracking-wider" :style="{ color: activeSection.color }">{{ isGeography ? 'Peta Sebaran Geografis' : safeChartType(activeSection) }}</span><h2 class="mt-1 text-xl font-bold text-slate-900">{{ activeSection.title }}</h2><p class="mt-1 text-xs text-slate-400">{{ activeRows.length }} kategori · total {{ formatValue(activeSection.value, activeSection.format) }}</p></div><div class="flex flex-wrap items-center gap-2"><div v-if="!isChronologicalSection(activeSection)" class="inline-flex items-center rounded-xl bg-slate-100 p-1" role="group" aria-label="Urutan data grafik"><button type="button" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition" :class="sortDirection === 'desc' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'" @click="sortDirection = 'desc'"><BarsArrowDownIcon class="h-3.5 w-3.5" />DESC</button><button type="button" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition" :class="sortDirection === 'asc' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'" @click="sortDirection = 'asc'"><BarsArrowUpIcon class="h-3.5 w-3.5" />ASC</button></div><button class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50" @click="detail = activeSection"><EyeIcon class="h-4 w-4" />Lihat Detail Lengkap</button></div></header><div class="grid lg:grid-cols-[1.15fr_.85fr]"><div class="min-w-0 border-b border-slate-100 p-4 lg:border-b-0 lg:border-r"><PatientGeographyMap v-if="isGeography" :rows="activeRows" :accent-color="activeSection.color" :selected-region="selectedGeography" @select-region="toggleGeography" /><VueApexCharts v-else-if="hasChartData(activeSection)" :type="safeChartType(activeSection)" :height="Math.min(560, chartHeight(activeSection))" :options="chartOptions(activeSection)" :series="chartSeries(activeSection)" /><div v-else class="grid h-72 place-items-center text-sm text-slate-400">Belum ada seri numerik.</div></div><div class="max-h-[560px] divide-y divide-slate-100 overflow-auto"><article v-for="(row, index) in activeRows" :key="row.label" class="grid grid-cols-[30px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 transition" :class="isGeography ? (selectedGeography === row.label ? 'cursor-pointer bg-orange-50/80' : 'cursor-pointer hover:bg-slate-50') : ''" @click="isGeography && toggleGeography(row.label)"><span class="grid h-7 w-7 place-items-center rounded-lg text-[10px] font-black text-white" :style="{ background: isGeography && selectedGeography === row.label ? '#ea580c' : activeSection.color }">{{ index + 1 }}</span><div class="min-w-0"><strong class="block truncate text-xs text-slate-700" :title="row.label">{{ row.label }}</strong><div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><i class="block h-full rounded-full" :style="{ width: `${Math.max(3, Math.max(...row.values.map(value => Number(value.value || 0))) / activeMaximum * 100)}%`, background: isGeography && selectedGeography === row.label ? '#ea580c' : activeSection.color }"></i></div></div><b class="text-xs text-slate-900">{{ formatValue(row.values?.[0]?.value || 0, row.values?.[0]?.format) }}</b></article></div></div></section>
             <div v-else class="grid min-h-72 place-items-center rounded-2xl border border-dashed border-slate-300 bg-white text-sm text-slate-400">Tidak ada data pada periode ini.</div>
 
-            <section v-if="props.report === 'rawat-jalan' && activeTopSection" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header class="border-b border-slate-100 p-5"><p class="text-[10px] font-black uppercase tracking-wider text-teal-600">Analitik Top 10 Rawat Jalan</p><div class="mt-3 flex flex-wrap gap-2"><button v-for="tab in [['disease','Penyakit'],['procedure','Prosedur ICD-9'],['billing','Tindakan Billing']]" :key="tab[0]" class="rounded-xl px-4 py-2 text-xs font-bold" :class="topTab === tab[0] ? 'bg-teal-600 text-white shadow' : 'border border-slate-200 bg-slate-50 text-slate-500'" @click="topTab = tab[0]">{{ tab[1] }}</button></div></header><div class="divide-y divide-slate-100"><article v-for="(row, index) in activeTopRows" :key="row.label" class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3"><span class="grid h-7 w-7 place-items-center rounded-lg bg-teal-50 text-[10px] font-black text-teal-700">{{ index + 1 }}</span><div class="min-w-0"><strong class="block truncate text-xs text-slate-700" :title="row.label">{{ row.label }}</strong><div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><i class="block h-full rounded-full bg-gradient-to-r from-teal-500 to-emerald-400" :style="{ width: `${Math.max(3, Number(row.values?.[0]?.value || 0) / topMaximum * 100)}%` }"></i></div></div><b class="text-sm text-slate-900">{{ formatValue(row.values?.[0]?.value || 0, row.values?.[0]?.format) }}</b></article><div v-if="!activeTopRows.length" class="p-12 text-center text-sm text-slate-400">Belum ada data untuk kategori ini.</div></div></section>
+            <MjknSummaryPanel v-if="props.report === 'rawat-jalan' && props.mjkn" :mjkn="props.mjkn" />
+
+            <section v-if="props.report === 'rawat-jalan' && activeTopSection" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><header class="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between"><div><p class="text-[10px] font-black uppercase tracking-wider text-teal-600">Analitik Top 10 Rawat Jalan</p><div class="mt-3 flex flex-wrap gap-2"><button v-for="tab in [['disease','Penyakit'],['procedure','Prosedur ICD-9'],['billing','Tindakan Billing']]" :key="tab[0]" class="rounded-xl px-4 py-2 text-xs font-bold" :class="topTab === tab[0] ? 'bg-teal-600 text-white shadow' : 'border border-slate-200 bg-slate-50 text-slate-500'" @click="topTab = tab[0]">{{ tab[1] }}</button></div></div><div class="inline-flex items-center self-start rounded-xl bg-slate-100 p-1 sm:self-center" role="group" aria-label="Urutan Top 10"><button type="button" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition" :class="topSortDirection === 'desc' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'" @click="topSortDirection = 'desc'"><BarsArrowDownIcon class="h-3.5 w-3.5" />DESC</button><button type="button" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition" :class="topSortDirection === 'asc' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'" @click="topSortDirection = 'asc'"><BarsArrowUpIcon class="h-3.5 w-3.5" />ASC</button></div></header><div class="divide-y divide-slate-100"><article v-for="(row, index) in activeTopRows" :key="row.label" class="grid grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 px-5 py-3"><span class="grid h-7 w-7 place-items-center rounded-lg bg-teal-50 text-[10px] font-black text-teal-700">{{ index + 1 }}</span><div class="min-w-0"><strong class="block truncate text-xs text-slate-700" :title="row.label">{{ row.label }}</strong><div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><i class="block h-full rounded-full bg-gradient-to-r from-teal-500 to-emerald-400" :style="{ width: `${Math.max(3, Number(row.values?.[0]?.value || 0) / topMaximum * 100)}%` }"></i></div></div><b class="text-sm text-slate-900">{{ formatValue(row.values?.[0]?.value || 0, row.values?.[0]?.format) }}</b></article><div v-if="!activeTopRows.length" class="p-12 text-center text-sm text-slate-400">Belum ada data untuk kategori ini.</div></div></section>
 
         </template>
 

@@ -16,6 +16,7 @@ class RbacSeeder extends Seeder
             'quality.view' => 'Lihat mutu dan biaya', 'cashier.view' => 'Lihat kasir',
             'finance.view' => 'Lihat keuangan', 'report.export' => 'Ekspor laporan',
             'quality-indicator.manage' => 'Kelola Indikator Mutu Nasional',
+            'innovation.manage' => 'Kelola Input Data Inovasi',
             'admin.manage' => 'Kelola administrasi',
         ];
         foreach ($permissions as $name => $label) {
@@ -24,7 +25,7 @@ class RbacSeeder extends Seeder
 
         $roles = [
             'super-admin' => array_keys($permissions),
-            'direksi' => array_values(array_filter(array_keys($permissions), fn ($item) => ! in_array($item, ['admin.manage', 'quality-indicator.manage'], true))),
+            'direksi' => array_values(array_filter(array_keys($permissions), fn ($item) => ! in_array($item, ['admin.manage', 'quality-indicator.manage', 'innovation.manage'], true))),
             'pelayanan' => ['dashboard.view', 'service.view', 'quality.view', 'report.export'],
             'farmasi' => ['dashboard.view', 'pharmacy.view', 'report.export'],
             'logistik' => ['dashboard.view', 'logistics.view', 'report.export'],

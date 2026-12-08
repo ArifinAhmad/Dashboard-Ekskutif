@@ -27,7 +27,7 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(10)->by(strtolower((string) $request->input('email')).'|'.$request->ip()));
 
-        View::composer(['layouts.app', 'auth.login', 'dashboard'], function ($view): void {
+        View::composer(['layouts.app', 'auth.login'], function ($view): void {
             $branding = app(BrandingService::class);
             $context = [
                 'applicationLogoUrl' => $branding->logoUrl(),

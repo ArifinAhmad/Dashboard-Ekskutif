@@ -15,82 +15,76 @@ class CashierPaymentMethodChartTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_cashier_menu_only_contains_new_payment_method_reports(): void
+    public function test_cashier_menu_unifies_payment_and_revenue_into_single_dashboard_pendapatan(): void
     {
         $this->assertSame(
-            ['pembayaran-cara-bayar', 'pendapatan-cara-bayar'],
+            ['dashboard-pendapatan'],
             array_keys(config('reports.kasir.reports')),
         );
-        $this->assertSame('chart', config('reports.kasir.reports.pembayaran-cara-bayar.presentation'));
-        $this->assertSame('chart', config('reports.kasir.reports.pendapatan-cara-bayar.presentation'));
+        $this->assertSame('Dashboard Pendapatan', config('reports.kasir.reports.dashboard-pendapatan.label'));
+        $this->assertSame('chart', config('reports.kasir.reports.dashboard-pendapatan.presentation'));
     }
 
-    public function test_payment_method_report_renders_chart_without_table_or_exports(): void
+    public function test_dashboard_pendapatan_renders_vue_dashboard_without_exports_and_removes_legacy_submenus(): void
     {
         $user = $this->cashierUser(['report.export']);
         $this->mock(ReadOnlySimrs::class, fn (MockInterface $mock) => $mock->shouldReceive('healthy')->once()->andReturnTrue());
         $this->mock(ReportManager::class, function (MockInterface $mock): void {
             $mock->shouldReceive('has')->once()->andReturnFalse();
             $mock->shouldReceive('get')->once()->andReturn([
-                'summary' => ['Jumlah Cara Bayar' => 2, 'Total' => 300000],
-                'sections' => [[
-                    'title' => 'Pembayaran Per Cara Bayar',
-                    'columns' => ['cara_bayar' => 'Cara Bayar', 'rawat_jalan' => 'Rawat Jalan', 'rawat_inap' => 'Rawat Inap', 'total' => 'Total'],
-                    'formats' => ['rawat_jalan' => 'currency', 'rawat_inap' => 'currency', 'total' => 'currency'],
-                    'chart' => ['category' => 'cara_bayar', 'series' => ['rawat_jalan' => 'Rawat Jalan', 'rawat_inap' => 'Rawat Inap'], 'type' => 'pie', 'hide_header' => true],
-                    'rows' => collect([(object) ['cara_bayar' => 'Tunai', 'rawat_jalan' => 100000, 'rawat_inap' => 50000, 'total' => 150000], (object) ['cara_bayar' => 'Transfer', 'rawat_jalan' => 75000, 'rawat_inap' => 75000, 'total' => 150000]]),
-                ]],
+                'summary' => [
+                    'Total Pendapatan Non-BPJS' => 300000,
+                    'Pendapatan Rawat Jalan' => 175000,
+                    'Pendapatan Rawat Inap' => 125000,
+                    'Jumlah Cara Bayar' => 2,
+                ],
+                'summary_formats' => [
+                    'Total Pendapatan Non-BPJS' => 'currency',
+                    'Pendapatan Rawat Jalan' => 'currency',
+                    'Pendapatan Rawat Inap' => 'currency',
+                    'Jumlah Cara Bayar' => 'number',
+                ],
+                'sections' => [
+                    [
+                        'title' => 'Pendapatan & Pembayaran Per Cara Bayar (Non-BPJS)',
+                        'columns' => ['cara_bayar' => 'Cara Bayar', 'rawat_jalan' => 'Rawat Jalan', 'rawat_inap' => 'Rawat Inap', 'transaksi' => 'Transaksi', 'total' => 'Total'],
+                        'formats' => ['rawat_jalan' => 'currency', 'rawat_inap' => 'currency', 'transaksi' => 'number', 'total' => 'currency'],
+                        'chart' => ['category' => 'cara_bayar', 'series' => ['rawat_jalan' => 'Rawat Jalan', 'rawat_inap' => 'Rawat Inap'], 'type' => 'bar', 'scalar_key' => 'total'],
+                        'rows' => collect([
+                            (object) ['cara_bayar' => 'UMUM', 'rawat_jalan' => 100000, 'rawat_inap' => 50000, 'transaksi' => 3, 'total' => 150000],
+                            (object) ['cara_bayar' => 'Asuransi Swasta', 'rawat_jalan' => 75000, 'rawat_inap' => 75000, 'transaksi' => 2, 'total' => 150000],
+                        ]),
+                    ],
+                    [
+                        'title' => 'Tren Pendapatan Non-BPJS Harian',
+                        'columns' => ['periode' => 'Periode', 'rawat_jalan' => 'Rawat Jalan', 'rawat_inap' => 'Rawat Inap', 'total' => 'Total'],
+                        'formats' => ['rawat_jalan' => 'currency', 'rawat_inap' => 'currency', 'total' => 'currency'],
+                        'chart' => ['category' => 'periode', 'series' => ['rawat_jalan' => 'Rawat Jalan', 'rawat_inap' => 'Rawat Inap', 'total' => 'Total'], 'type' => 'area'],
+                        'rows' => collect([
+                            (object) ['periode' => '01-11-2026', 'rawat_jalan' => 175000, 'rawat_inap' => 125000, 'total' => 300000],
+                        ]),
+                    ],
+                ],
             ]);
         });
 
         $this->actingAs($user)
-            ->get('/laporan/kasir/pembayaran-cara-bayar?from=2026-11-01&to=2026-11-02')
+            ->get('/laporan/kasir/dashboard-pendapatan?from=2026-11-01&to=2026-11-02')
             ->assertOk()
             ->assertSee('data-administrative-report-vue-root', false)
             ->assertSee('data-administrative-report-initial-state', false)
-            ->assertSee('"report":"pembayaran-cara-bayar"', false)
-            ->assertSee('Tunai')
-            ->assertSee('Transfer')
+            ->assertSee('"report":"dashboard-pendapatan"', false)
+            ->assertSee('UMUM')
+            ->assertSee('Asuransi Swasta')
+            ->assertSee('Tren Pendapatan Non-BPJS Harian')
             ->assertDontSee('<table', false)
-            ->assertDontSee('Urutkan')
-            ->assertDontSee('Tampilkan 10 berikutnya')
             ->assertDontSee('excel-button', false)
             ->assertDontSee('pdf-button', false);
 
-        $this->actingAs($user)->get('/laporan/kasir/pembayaran-cara-bayar/ekspor?from=2026-11-01&to=2026-11-02')->assertNotFound();
-        $this->actingAs($user)->get('/laporan/kasir/pembayaran-cara-bayar/ekspor-pdf?from=2026-11-01&to=2026-11-02')->assertNotFound();
-    }
-
-    public function test_revenue_method_report_renders_grouped_bar_payload(): void
-    {
-        $user = $this->cashierUser();
-        $this->mock(ReadOnlySimrs::class, fn (MockInterface $mock) => $mock->shouldReceive('healthy')->once()->andReturnTrue());
-        $this->mock(ReportManager::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('has')->once()->andReturnFalse();
-            $mock->shouldReceive('get')->once()->andReturn([
-                'summary' => ['Jumlah Cara Bayar' => 2, 'Total' => 450000],
-                'sections' => [[
-                    'title' => 'Pendapatan Per Cara Bayar',
-                    'columns' => ['cara_bayar' => 'Cara Bayar', 'rawat_jalan' => 'Rawat Jalan', 'rawat_inap' => 'Rawat Inap', 'total' => 'Total'],
-                    'formats' => ['rawat_jalan' => 'currency', 'rawat_inap' => 'currency', 'total' => 'currency'],
-                    'chart' => ['category' => 'cara_bayar', 'series' => ['rawat_jalan' => 'Rawat Jalan', 'rawat_inap' => 'Rawat Inap'], 'type' => 'bar', 'hide_header' => false],
-                    'rows' => collect([
-                        (object) ['cara_bayar' => 'UMUM', 'rawat_jalan' => '125000.00', 'rawat_inap' => '75000.00', 'total' => '200000.00'],
-                        (object) ['cara_bayar' => 'BPJS', 'rawat_jalan' => '100000.00', 'rawat_inap' => '150000.00', 'total' => '250000.00'],
-                    ]),
-                ]],
-            ]);
-        });
-
-        $this->actingAs($user)
-            ->get('/laporan/kasir/pendapatan-cara-bayar?from=2026-11-01&to=2026-11-02')
-            ->assertOk()
-            ->assertSee('data-administrative-report-vue-root', false)
-            ->assertSee('"report":"pendapatan-cara-bayar"', false)
-            ->assertSee('"cara_bayar":"UMUM"', false)
-            ->assertSee('"rawat_jalan":"125000.00"', false)
-            ->assertSee('"rawat_inap":"150000.00"', false)
-            ->assertDontSee('Tidak ada data cara bayar pada periode ini.');
+        $this->actingAs($user)->get('/laporan/kasir/dashboard-pendapatan/ekspor?from=2026-11-01&to=2026-11-02')->assertNotFound();
+        $this->actingAs($user)->get('/laporan/kasir/dashboard-pendapatan/ekspor-pdf?from=2026-11-01&to=2026-11-02')->assertNotFound();
+        $this->actingAs($user)->get('/laporan/kasir/pembayaran-cara-bayar')->assertNotFound();
+        $this->actingAs($user)->get('/laporan/kasir/pendapatan-cara-bayar')->assertNotFound();
     }
 
     private function cashierUser(array $extraPermissions = []): User

@@ -11,7 +11,7 @@
     $pageModule = request()->route('module');
     $pageSection = match (true) {
         request()->routeIs('admin.*') => 'administration',
-        request()->routeIs('quality-indicators.*') => 'quality',
+        request()->routeIs('quality-indicators.*', 'innovations.*') => 'quality',
         in_array($pageModule, ['pelayanan']) => 'service',
         in_array($pageModule, ['farmasi', 'nonmedis', 'dapur']) => 'support',
         in_array($pageModule, ['kasir', 'keuangan']) => 'finance',

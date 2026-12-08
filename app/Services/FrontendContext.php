@@ -65,6 +65,18 @@ class FrontendContext
             $groups->push(['key' => 'input-mutu', 'label' => 'Input Mutu', 'active' => $qualityItems->contains('active', true), 'items' => $qualityItems]);
         }
 
+        $canManageInnovations = $user->hasPermission('innovation.manage') || $user->hasPermission('quality-indicator.manage');
+        $innovationItems = $canManageInnovations ? collect(app(InnovationCatalog::class)->all())
+            ->map(fn (array $item, string $slug) => [
+                'label' => $item['menuLabel'],
+                'href' => route('innovations.index', $slug),
+                'active' => $request->routeIs('innovations.*') && $request->route('type') === $slug,
+            ])->values() : collect();
+
+        if ($innovationItems->isNotEmpty()) {
+            $groups->push(['key' => 'input-inovasi', 'label' => 'Input Data Inovasi', 'active' => $innovationItems->contains('active', true), 'items' => $innovationItems]);
+        }
+
         $administration = $user->hasPermission('admin.manage') ? collect([
             ['label' => 'Pengguna & Role', 'href' => route('admin.access.index'), 'active' => $request->routeIs('admin.access.*', 'admin.users.*', 'admin.roles.*')],
             ...($user->isSuperAdmin() ? [['label' => 'Branding Aplikasi', 'href' => route('admin.branding.edit'), 'active' => $request->routeIs('admin.branding.*')]] : []),

@@ -4,7 +4,7 @@
 @php
     $chartOnly = ($reportConfig['presentation'] ?? 'table') === 'chart';
     $serviceChartReport = $module === 'pelayanan' && in_array($report, ['rawat-jalan', 'rawat-inap', 'igd'], true);
-    $administrativeVueReport = in_array($module, ['kasir', 'keuangan'], true) && in_array($report, ['pembayaran-cara-bayar', 'pendapatan-cara-bayar', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
+    $administrativeVueReport = in_array($module, ['kasir', 'keuangan'], true) && in_array($report, ['dashboard-pendapatan', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
     $supportVueReport = ($module === 'pelayanan' && in_array($report, ['laboratorium', 'radiologi'], true)) || in_array($module, ['farmasi', 'nonmedis', 'dapur', 'mutu'], true);
 @endphp
 @if($serviceChartReport)

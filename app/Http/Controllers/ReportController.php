@@ -42,7 +42,7 @@ class ReportController extends Controller
             $previousResult = $reports->get($module, $report, $previousFrom, $previousTo);
         }
         $administrativeReport = in_array($module, ['kasir', 'keuangan'], true)
-            && in_array($report, ['pembayaran-cara-bayar', 'pendapatan-cara-bayar', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
+            && in_array($report, ['dashboard-pendapatan', 'rekening-tahun', 'saldo-bulanan', 'laporan-keuangan'], true);
         $supportReport = ($module === 'pelayanan' && in_array($report, ['laboratorium', 'radiologi'], true))
             || in_array($module, ['farmasi', 'nonmedis', 'dapur', 'mutu'], true);
         $vueReport = $summaryCardReport || $administrativeReport || $supportReport;
@@ -289,6 +289,7 @@ class ReportController extends Controller
             'summary' => $report === 'rawat-inap'
                 ? collect($result['summary'] ?? [])->filter(fn ($value) => (float) $value != 0.0)->all()
                 : ($result['summary'] ?? []),
+            'mjkn' => $result['mjkn'] ?? null,
             'sections' => $sections,
             'routes' => [
                 'show' => route('reports.show', [$module, $report]),
@@ -309,6 +310,7 @@ class ReportController extends Controller
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'summary' => $result['summary'] ?? [],
+            'summaryFormats' => $result['summary_formats'] ?? [],
             'sections' => collect($result['sections'] ?? [])->map(fn (array $section) => [
                 'title' => $section['title'],
                 'columns' => $section['columns'],
@@ -337,13 +339,14 @@ class ReportController extends Controller
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'summary' => $result['summary'] ?? [],
+            'summaryFormats' => $result['summary_formats'] ?? [],
             'sections' => collect($result['sections'] ?? [])->map(function (array $section) use ($monthKeys, $report): array {
                 $columns = $section['columns'];
                 $formats = $section['formats'] ?? [];
-                $numericKeys = collect(array_keys($columns))->filter(fn (string $key) => in_array($formats[$key] ?? null, ['number', 'currency'], true));
+                $numericKeys = collect(array_keys($columns))->filter(fn (string $key) => in_array($formats[$key] ?? null, ['number', 'currency', 'duration'], true));
                 $rows = collect($section['rows'])
                     ->map(fn ($row) => (array) $row)
-                    ->when($numericKeys->isNotEmpty(), fn ($items) => $items->filter(
+                    ->when($numericKeys->isNotEmpty() && $report !== 'darurat-stok', fn ($items) => $items->filter(
                         fn (array $row) => $numericKeys->contains(fn (string $key) => (float) ($row[$key] ?? 0) > 0)
                     ))
                     ->values();
@@ -352,7 +355,13 @@ class ReportController extends Controller
                 $chartKeys = $monthly
                     ? $monthKeys
                     : $numericKeys->reject(fn (string $key) => in_array($key, ['harga', 'dasar'], true))->take(4)->values();
-                if (in_array($report, ['pemberian-obat', 'obat-per-poli', 'obat-per-dokter'], true) && $numericKeys->contains('jumlah')) {
+                if ($report === 'sisa-stok' && $numericKeys->contains('nilai_aset')) {
+                    $chartKeys = collect(['nilai_aset']);
+                } elseif ($report === 'darurat-stok' && $numericKeys->contains('saat_ini') && $numericKeys->contains('minimal')) {
+                    $chartKeys = collect(['saat_ini', 'minimal']);
+                } elseif ($report === 'kedaluwarsa' && $numericKeys->contains('sisa')) {
+                    $chartKeys = collect(['sisa']);
+                } elseif (in_array($report, ['pemberian-obat', 'obat-per-poli', 'obat-per-dokter'], true) && $numericKeys->contains('jumlah')) {
                     $chartKeys = collect(['jumlah']);
                 }
 

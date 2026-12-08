@@ -14,7 +14,7 @@ class ServiceDemographicReportTest extends TestCase
     public function test_outpatient_demographics_use_unique_visits_event_age_and_non_cancelled_outpatient_scope(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(19)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(21)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'Kelompok Umur') || str_contains($query, 'TIMESTAMPDIFF')) {
                     $this->assertStringContainsString("r.status_lanjut='Ralan'", $query);
                     $this->assertStringContainsString("r.stts<>'Batal'", $query);

@@ -14,7 +14,13 @@ class OutpatientReportContractTest extends TestCase
     public function test_outpatient_report_contains_all_legacy_sections(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(19)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(21)->andReturnUsing(function (string $query): Collection {
+                if (str_contains($query, 'referensi_mobilejkn_bpjs_taskid')) {
+                    return collect([(object) ['task_id' => '3', 'total' => 6, 'mjkn' => 4, 'non_mjkn' => 2]]);
+                }
+                if (str_contains($query, 'referensi_mobilejkn_bpjs')) {
+                    return collect([(object) ['poli' => 'Poli Umum', 'status' => 'Checkin', 'jenis_kunjungan' => '1 (Rujukan FKTP)', 'total' => 4]]);
+                }
                 if (str_contains($query, "r.stts = 'Batal'")) {
                     return collect([(object) ['label' => 'Terlayani', 'total' => 8]]);
                 }
@@ -54,6 +60,9 @@ class OutpatientReportContractTest extends TestCase
             'Pendidikan Pasien Rawat Jalan',
             'Pekerjaan Pasien Rawat Jalan',
             'Geografis Pasien Rawat Jalan',
+            'Penggunaan Mobile JKN (MJKN) Rawat Jalan',
+            'Penggunaan MJKN Per Poliklinik',
+            'Task ID Bridging Antrian Online (BPJS)',
         ], $titles->all());
         $this->assertSame(3, $result['summary']['Pasien baru']);
         $this->assertSame(5, $result['summary']['Pasien lama']);

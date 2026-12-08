@@ -47,8 +47,7 @@ return [
         'label' => 'Kasir & Pendapatan',
         'permission' => 'cashier.view',
         'reports' => [
-            'pembayaran-cara-bayar' => ['label' => 'Pembayaran Per Cara Bayar', 'implemented' => true, 'presentation' => 'chart', 'export' => false],
-            'pendapatan-cara-bayar' => ['label' => 'Pendapatan Per Cara Bayar', 'implemented' => true, 'presentation' => 'chart', 'export' => false],
+            'dashboard-pendapatan' => ['label' => 'Dashboard Pendapatan', 'implemented' => true, 'presentation' => 'chart', 'export' => false],
         ],
     ],
     'keuangan' => [

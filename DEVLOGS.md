@@ -115,6 +115,33 @@ Setiap entri sebaiknya berisi tanggal, konteks, keputusan, alternatif yang ditol
 - Stok/aset menampilkan lokasi aktif; defecta menghitung stok global aktif; expiry menampilkan batch, sisa hari, dan lokasi fisik.
 - Rawat Jalan menambahkan Datang Sendiri dan estimasi pendapatan pasien umum berbasis payer code terkonfigurasi serta tanggal layanan masing-masing fact.
 
+## 2026-12-08 - Tren Pemanfaatan MJKN pada Dashboard Utama
+
+- Menambahkan agregasi seri `mjkn_booking`, `mjkn_checkin`, dan `mjkn_batal` serta objek lengkap `mjkn` (per poliklinik, jenis kunjungan, dan Task ID 1–7 & 99 dari `referensi_mobilejkn_bpjs_taskid`) pada `DashboardService::statistics()` (`v4`) dengan degradasi aman apabila tabel belum tersedia.
+- Mengekstrak komponen reusable `resources/js/components/shared/MjknSummaryPanel.vue` agar tampilan panel **Bridging BPJS · Mobile JKN & Antrian Online** pada Dashboard Utama (`DashboardApp.vue`) dan Dashboard Rawat Jalan (`ServiceReportDashboard.vue`) seragam, ditambah tab grafik **Tren Pemanfaatan MJKN** di Dashboard Utama.
+
+## 2026-12-08 - Borderless Admin, Desain Vue UPP, Detail Kedaluwarsa, Stok Obat Pasien Ranap, dan Laporan MJKN + Task ID
+
+- Menghilangkan border panel pada `AdminBrandingApp.vue`, `AdminDashboardSettingsApp.vue`, dan `AdminActivityLogsApp.vue`, serta merapikan kontrol input dengan border halus `border-slate-200`.
+- Menyelaraskan tampilan `FormUpp.vue` dan `resources/views/quality-indicators/upp.blade.php` dengan sistem desain Vue 3 + Tailwind Input Mutu (hero gradasi ungu, panel tanpa border, modal Vue reaktif) sambil mempertahankan seluruh kontrak API/validasi/test UPP.
+- Memperbarui `PharmacyReport::expired()` dan `SupportReportDashboard.vue` agar menampilkan `Kode Obat - Nama Obat` pada grafik/ranking serta tabel detail obat kedaluwarsa 3 bulan dengan filter depo dan badge sisa hari.
+- Memperbarui `PharmacyReport::medicineBy('dokter')` agar tab `Obat per dokter - Rawat Inap` membaca penggunaan obat dari tabel `stok_obat_pasien` (`sop.tanggal`, `sop.jumlah`, `b.dasar`) dan digabungkan dengan `detail_pemberian_obat` Ralan pada tab `Semua`.
+- Menambahkan laporan **Penggunaan Mobile JKN (MJKN)** dan **Task ID Bridging Antrian Online (1–7 & 99)** pada `ServiceVolumeReport::outpatientMobileJkn()` (dengan degradasi aman bila tabel MJKN belum tersedia) dan panel interaktif pada `ServiceReportDashboard.vue` (`schema-v13`).
+
+## 2026-12-08 - Perbaikan Sisa Stok per Depo, Detail Obat & Darurat Stok, Jumlah Keluar Pemberian Obat, dan Urutan Grafik DESC/ASC
+
+- Memperbaiki query `PharmacyReport::stock()` (berbasis `gudangbarang` aktif + `bangsal` aktif + `databarang` aktif dengan `LEFT JOIN` master dan `HAVING SUM(st.stok) > 0`), menggabungkan depo bernama sama secara case-insensitive/trim, dan menampilkan rekap teragregasi per Depo/Jenis/Kategori/Golongan serta tabel detail per barang-depo; memperbaiki bug penjumlahan `stok + nilai_aset` dan format KPI pada `SupportReportDashboard.vue`.
+- Memperkaya `PharmacyReport::defecta()` dengan `saat_ini`, `minimal`, `kekurangan`, `status_stok`, dan stok per depo aktif, ditampilkan sebagai grafik perbandingan plus tabel detail dengan filter status di `SupportReportDashboard.vue`.
+- Menambahkan tabel detail lengkap nama obat & jumlah keluar (dengan filter poliklinik/dokter dan pencarian) pada submenu `obat-per-poli` dan `obat-per-dokter`, serta menyertakan `jumlah` obat keluar pada seluruh 6 section grafik `pemberian-obat`.
+- Menambahkan tombol urutan **DESC / ASC** pada seluruh tampilan data rekapan berbasis grafik (`SupportReportDashboard`, `ServiceReportDashboard`, `AdministrativeReportDashboard`, `SupportOverviewDashboard`); cache key laporan dinaikkan ke `schema-v12`.
+
+## 2026-12-08 - Dashboard Pendapatan Non-BPJS, Rekap Antrian Mutu, Input Mutu Tanpa Border, dan Optimasi Performa
+
+- Menggabungkan submenu `pembayaran-cara-bayar` dan `pendapatan-cara-bayar` pada Tata Usaha menjadi satu submenu `dashboard-pendapatan` (`CashierReport`) dengan filter Non-BPJS (`NOT LIKE '%BPJS%'`, `NOT LIKE '%JKN%'`, `NOT LIKE 'BPJ%'`), ringkasan KPI, grafik tren, donat komposisi, perbandingan Ralan vs Ranap, ranking, serta tabel rincian pada `AdministrativeReportDashboard.vue`.
+- Menambahkan rekap **Jumlah Antrian** dan **Rata-rata Waktu Dilayani (Menit)** pada seluruh 8 submenu `QualityReport` (termasuk `perkiraan-biaya-ranap` per bangsal) serta grafik terpisah pada `SupportReportDashboard.vue` agar satuan antrian dan menit tidak tercampur.
+- Menghilangkan border panel pada seluruh halaman Input Mutu (`QualityManagementApp.vue` dan gaya `.upp-*` / `.quality-data-table-panel` di `app.css`) agar konsisten dengan gaya panel bersih menu lainnya.
+- Optimasi performa tanpa mengubah konsep sistem: menggabung 3 scan `durationReport` menjadi 1 query terkelompok, memindahkan agregasi `pharmacyDuration`/`requestDuration` ke SQL (1 baris hasil alih-alih memuat seluruh baris transaksi ke PHP), mengganti 6 subquery full-table scan pada `inpatientCost` menjadi correlated lookup per `no_rawat` aktif, memo cache per-request pada `ReportManager` (`schema-v11`), menghapus duplikasi view composer `dashboard`, serta memuat `vue3-apexcharts` secara asinkron dengan animasi ringan di seluruh dashboard Vue.
+
 ## 2026-12-08 - Normalisasi Geografis Pasien dan Peta Choropleth NTB
 
 - Menambahkan `App\Services\Simrs\GeographyNormalizer` untuk menormalkan dan menggabungkan nama kabupaten/kota yang memiliki kata/singkatan sama (`Mataram`/`Kota Mataram`, `lotim`/`Lombok Timur`, `lobar`/`Lombok Barat`, `loteng`/`Lombok Tengah`, `klu`/`Lotara`/`Lombok Utara`, `ksb`/`Sumbawa Barat`, `Sumbawa Besar`/`Sumbawa`, `Kab.`/`Kabupaten`, serta konsolidasi nama kota/kabupaten umum lainnya) di `ServiceVolumeReport` dan `DashboardService`.
@@ -194,3 +221,42 @@ Beberapa pengguna super-admin melihat menu atau akses laporan tidak lengkap keti
 - Seluruh 53 test dengan 315 assertion lulus.
 - Scheduler mendaftarkan `simrs:warm-dashboard` setiap lima menit.
 - Pint dan build Vite lulus; audit npm tidak menemukan kerentanan.
+
+## 2026-12-08 - Perbaikan Dashboard Utama, Satu Sehat, Rujukan Dokter Praktek, dan Penyelarasan Penunjang
+
+### Konteks
+
+Pengguna melaporkan enam penyempurnaan: (1) grafik Tren Pendapatan di Dashboard Utama kosong, (2) kategori rujukan `Dokter Praktek` pada Pelayanan Per Perujuk Rawat Jalan, (3) panel Tren Pengiriman Satu Sehat di Dashboard Utama beserta jumlah terkirim, persentase, dan unit/instalasi pengirim, (4) tombol periode `Hari Ini` tidak merespon saat diklik, (5) penyederhanaan tab MJKN di Dashboard Utama hanya untuk `Tren Pemanfaatan MJKN` dan `Jenis Kunjungan MJKN`, serta (6) penyelarasan tab Dashboard Penunjang dengan konsep masing-masing submenunya (misalnya Darurat Stok memakai nama obat, jumlah stok/minimal, dan status stok).
+
+### Keputusan
+
+- **Tren Pendapatan (`DashboardService::get`)**: mengganti join `tagihan_sadewa` yang sering kosong di instalasi Khanza dengan agregasi langsung dari `detail_nota_jalan` + `nota_jalan`, `detail_nota_inap` + `nota_inap`, `penjualan` + `detailjual` (`status = 'Sudah Dibayar'`), dan `deposit` (otomatis bulanan untuk rentang > 62 hari), serta memisahkan konfigurasi grafik `revenueChartOptions` agar tidak mewarisi handler klik pelayanan. Cache key dinaikkan ke `v11`.
+- **Kategori Rujukan `Dokter Praktek` (`ServiceVolumeReport::referrerCategories`)**: menambahkan cabang `CASE` sebelum `Klinik` yang mendeteksi kata kunci `dokter`, `drg`, `dr`, `praktek`, `praktik`, dan `klinik pribadi` (tetap setelah `Rumah Sakit` agar nama RS yang memuat gelar `dr.` tetap dikelompokkan sebagai `Rumah Sakit`). Cache report dinaikkan ke `schema-v14`.
+- **Tren Pengiriman Satu Sehat (`DashboardService::statistics` & `SatusehatSummaryPanel.vue`)**: menambahkan satu query teragregasi `reg_periksa` + `poliklinik` + `satu_sehat_encounter` (terproteksi `try/catch` bila tabel belum ada, dengan filter `r.stts <> 'Batal'`), menghasilkan tren jumlah terkirim dan persentase per bucket serta rincian unit dan instalasi (`Rawat Jalan`, `Rawat Inap`, `IGD`). Cache statistik dinaikkan ke `v5`.
+- **Tombol `Hari Ini` & Tab MJKN Dashboard Utama (`DashboardApp.vue`, `MjknSummaryPanel.vue`)**: mengganti radio input periode menjadi `<button type="button">` sehingga klik pada `Hari Ini` selalu memicu reload data hari ini; menambahkan prop `visibleTabs` dan `defaultTab` pada `MjknSummaryPanel` sehingga Dashboard Utama hanya menampilkan `trend` dan `jenis` sementara Dashboard Rawat Jalan tetap utuh.
+- **Penyelarasan Tab Dashboard Penunjang (`SupportDashboardController.php`, `SupportOverviewDashboard.vue`)**: membangun formatter khusus per jenis submenu (`darurat-stok`, `sisa-stok`, `kedaluwarsa`, `obat-per-poli`, `obat-per-dokter`, `pemberian-obat`, transaksi farmasi, dan `vendor-bulanan`) dengan fallback aman untuk skema generik, lengkap dengan KPI ringkas tab aktif, grafik grouped bar `Stok Saat Ini vs Batas Minimal` untuk `darurat-stok`, dan badge status stok/kedaluwarsa.
+
+### Bukti Verifikasi
+
+- `npm run build` lulus (`vite build` bersih).
+- `php vendor/bin/pint --test` pada seluruh file PHP yang diubah lulus (`passed`).
+- `php artisan test --compact` lulus penuh: **162 passed (1263 assertions)**.
+
+## 2026-12-08 - Modul Input Data Inovasi (5 Submenu Sesuai PRD)
+
+### Konteks
+
+Menambahkan menu baru **Input Data Inovasi** tepat setelah **Input Mutu** berisi 5 modul form terstruktur sesuai PRD (`Inovasi Pojok Healing`, `Psikolog Goes To School (PGTS)`, `Aplikasi Mutiara Sukma`, `Fitur Lapor Budir Mutiara Sukma`, dan `SI DOIREG`) pada database aplikasi internal (tanpa menyentuh koneksi read-only `simrs`).
+
+### Keputusan
+
+- **Skema Database Aplikasi**: menambahkan migration `2026_12_08_000010_create_innovation_tables.php` untuk 5 tabel (`inovasi_pojok_healing`, `inovasi_pgts`, `inovasi_mutiara_sukma`, `inovasi_lapor_budir`, `inovasi_si_doireg`) dengan unique index `['tahun', 'periode']`, kolom `jumlah_sekolah` nullable pada `inovasi_pgts`, tipe integer/bigint murni untuk seluruh metrik numerik, serta `created_by`/`updated_by`.
+- **RBAC & Navigasi**: menambahkan permission `innovation.manage` di `RbacSeeder` (tersedia penuh untuk `super-admin` dan dapat ditetapkan pada role lain via `/administrasi/akses`), serta memperluas middleware `EnsurePermission` agar mendukung multi-permission OR (`innovation.manage,quality-indicator.manage`) sehingga `sub-admin-mutu` juga langsung dapat mengakses tanpa mengubah definisi role existing.
+- **Validasi & UX**: `InnovationRecordRequest` menormalkan periode kosong ke `'Tahunan'`, mengonversi string pemisah ribuan (`1.583.701`, `17,136`) ke integer murni, memblokir duplikasi `(tahun, periode)` case-insensitive, dan menegakkan relasi matematis Pojok Healing (`jk_perempuan + jk_laki_laki === jumlah_sasaran` dan jumlah 7 kelompok usia `=== jumlah_sasaran`). Komponen `InnovationManagementApp.vue` menerapkan masking ribuan otomatis, indikator real-time, warning lunak skrining, tabel grouped header, grafik ApexCharts, modal konfirmasi hapus, serta ekspor Excel (`.xlsx`) dan CSV (`.csv`).
+
+### Bukti Verifikasi
+
+- Migration `2026_12_08_000010_create_innovation_tables` dan `RbacSeeder` berhasil dijalankan pada database aplikasi.
+- `npm run build` (`vite build`) lulus.
+- `php vendor/bin/pint --test` pada seluruh 14 file PHP baru/diubah lulus (`passed`).
+- `php artisan test --compact tests/Feature/InnovationDataTest.php tests/Feature/NationalQualityIndicatorTest.php tests/Feature/VueFrontendContractTest.php tests/Feature/AccessManagementTest.php` lulus: **29 passed (166 assertions)**.

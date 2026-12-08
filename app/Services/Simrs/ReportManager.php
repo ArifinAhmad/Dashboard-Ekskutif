@@ -6,6 +6,9 @@ use Carbon\CarbonImmutable;
 
 class ReportManager
 {
+    /** @var array<string, array<string, mixed>> */
+    private array $requestCache = [];
+
     public function __construct(
         private ServiceVolumeReport $services,
         private LogisticsReport $logistics,
@@ -19,6 +22,12 @@ class ReportManager
     public function get(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): array
     {
         $key = $this->cacheKey($module, $report, $from, $to);
+        if (isset($this->requestCache[$key])) {
+            $cached = $this->requestCache[$key];
+            $cached['_cache']['hit'] = true;
+
+            return $cached;
+        }
         $ttl = $this->ttl($to);
         [$result, $hit] = $this->cache->rememberWithHit($key, $ttl, function () use ($module, $report, $from, $to, $ttl): array {
             $result = $this->resolve($module, $report, $from, $to);
@@ -32,18 +41,23 @@ class ReportManager
             return $result;
         });
         $result['_cache']['hit'] = $hit;
+        $this->requestCache[$key] = $result;
 
         return $result;
     }
 
     public function forget(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): void
     {
-        $this->cache->forget($this->cacheKey($module, $report, $from, $to));
+        $key = $this->cacheKey($module, $report, $from, $to);
+        unset($this->requestCache[$key]);
+        $this->cache->forget($key);
     }
 
     public function has(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): bool
     {
-        return $this->cache->has($this->cacheKey($module, $report, $from, $to));
+        $key = $this->cacheKey($module, $report, $from, $to);
+
+        return isset($this->requestCache[$key]) || $this->cache->has($key);
     }
 
     private function resolve(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): array
@@ -62,7 +76,7 @@ class ReportManager
     private function cacheKey(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): string
     {
         return implode(':', [
-            'simrs', 'report', 'schema-v10', config('simrs.report_cache_version'),
+            'simrs', 'report', 'schema-v14', config('simrs.report_cache_version'),
             $module, $report, $from->toDateString(), $to->toDateString(),
         ]);
     }

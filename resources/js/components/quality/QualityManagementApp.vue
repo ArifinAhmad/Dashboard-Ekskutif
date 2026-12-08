@@ -132,23 +132,23 @@ onMounted(() => {
         </section>
         <div
             v-if="errors?.length"
-            class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+            class="rounded-xl bg-rose-50 p-4 text-sm text-rose-700"
         >
             {{ errors.join(" · ") }}
         </div>
         <section
-            class="flex flex-col gap-3 rounded-2xl border bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between"
+            class="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between"
         >
-            <label class="grid gap-1 text-xs"
+            <label class="grid gap-1 text-xs font-semibold text-slate-600"
                 >{{ filter.name === "period" ? "Periode" : "Tahun"
                 }}<input
                     v-model="filterValue"
                     :type="filter.type"
-                    class="h-11 rounded-xl border px-3"
+                    class="h-11 rounded-xl border border-slate-200 px-3 text-slate-800"
             /></label>
             <div class="flex gap-2">
                 <button
-                    class="rounded-xl border px-4 py-3 text-xs font-bold"
+                    class="rounded-xl bg-slate-100 px-4 py-3 text-xs font-bold text-slate-700 hover:bg-slate-200"
                     @click="applyFilter"
                 >
                     Tampilkan</button
@@ -168,7 +168,7 @@ onMounted(() => {
                     ['Periode', filter.value],
                 ]"
                 :key="item[0]"
-                class="rounded-2xl border bg-white p-5 shadow-sm"
+                class="rounded-2xl bg-white p-5 shadow-sm"
             >
                 <span class="text-[10px] font-bold uppercase text-slate-400">{{
                     item[0]
@@ -178,7 +178,7 @@ onMounted(() => {
                 }}</strong>
             </article>
         </section>
-        <section class="overflow-hidden rounded-2xl border bg-white shadow-sm">
+        <section class="overflow-hidden rounded-2xl bg-white shadow-sm">
             <div class="overflow-x-auto">
                 <table class="w-full min-w-[850px] text-left text-xs">
                     <thead class="bg-slate-50">
@@ -203,7 +203,7 @@ onMounted(() => {
                         <tr
                             v-for="(row, index) in rows"
                             :key="row.id"
-                            class="border-t"
+                            class="border-t border-slate-100"
                         >
                             <td class="px-4 py-3">{{ index + 1 }}</td>
                             <td class="px-4 py-3">{{ row.periodLabel }}</td>
@@ -256,7 +256,7 @@ onMounted(() => {
                             <td class="px-4 py-3">
                                 <div class="flex gap-2">
                                     <button
-                                        class="rounded-lg border p-2"
+                                        class="rounded-lg bg-slate-100 p-2 text-slate-600 hover:bg-slate-200"
                                         @click="open('edit', row)"
                                     >
                                         <PencilSquareIcon class="h-4 w-4" />
@@ -271,7 +271,7 @@ onMounted(() => {
                                             name="_method"
                                             value="DELETE"
                                         /><button
-                                            class="rounded-lg border border-rose-200 p-2 text-rose-600"
+                                            class="rounded-lg bg-rose-50 p-2 text-rose-600 hover:bg-rose-100"
                                         >
                                             <TrashIcon class="h-4 w-4" />
                                         </button>
@@ -313,7 +313,7 @@ onMounted(() => {
                     name="_record_id"
                     :value="selected.id"
                 />
-                <header class="flex justify-between border-b p-5">
+                <header class="flex justify-between border-b border-slate-100 p-5">
                     <h2 class="text-xl font-bold">
                         {{ modal === "edit" ? "Edit" : "Tambah" }} {{ title }}
                     </h2>
@@ -327,19 +327,19 @@ onMounted(() => {
                         name="period"
                         type="month"
                         required
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     /><input
                         v-model="indicator.code"
                         name="code"
                         required
                         placeholder="Kode indikator"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     /><input
                         v-model="indicator.name"
                         name="name"
                         required
                         placeholder="Nama indikator"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     /><input
                         v-model.number="indicator.numerator"
                         name="numerator"
@@ -347,7 +347,7 @@ onMounted(() => {
                         min="0"
                         required
                         placeholder="Numerator"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     /><input
                         v-model.number="indicator.denominator"
                         name="denominator"
@@ -355,7 +355,7 @@ onMounted(() => {
                         min="1"
                         required
                         placeholder="Denominator"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     /><input
                         v-model.number="indicator.target"
                         name="target"
@@ -365,11 +365,11 @@ onMounted(() => {
                         step=".01"
                         required
                         placeholder="Target"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     /><select
                         v-model="indicator.target_direction"
                         name="target_direction"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     >
                         <option value="minimum">Minimal</option>
                         <option value="maximum">Maksimal</option></select
@@ -378,7 +378,7 @@ onMounted(() => {
                         name="notes"
                         rows="4"
                         placeholder="Catatan"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     ></textarea>
                 </div>
                 <div v-else class="grid gap-3 p-5">
@@ -389,11 +389,11 @@ onMounted(() => {
                         min="2000"
                         max="2100"
                         required
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     /><select
                         v-model.number="survey.quarter"
                         name="quarter"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     >
                         <option
                             v-for="quarter in 4"
@@ -411,11 +411,11 @@ onMounted(() => {
                         step=".01"
                         required
                         placeholder="Capaian 100"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     /><input
                         :value="(survey.achievement_100 / 25).toFixed(2)"
                         readonly
-                        class="rounded-xl border bg-slate-50 p-3"
+                        class="rounded-xl border border-slate-200 bg-slate-50 p-3"
                     /><input
                         v-model.number="survey.respondents"
                         name="respondents"
@@ -423,13 +423,13 @@ onMounted(() => {
                         min="0"
                         required
                         placeholder="Responden"
-                        class="rounded-xl border p-3"
+                        class="rounded-xl border border-slate-200 p-3"
                     />
                 </div>
-                <footer class="flex justify-end gap-2 border-t p-4">
+                <footer class="flex justify-end gap-2 border-t border-slate-100 p-4">
                     <button
                         type="button"
-                        class="rounded-xl border px-4 py-2"
+                        class="rounded-xl bg-slate-100 px-4 py-2 text-slate-700 hover:bg-slate-200"
                         @click="close"
                     >
                         Batal</button

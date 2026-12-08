@@ -10,6 +10,7 @@ use App\Http\Controllers\BrandingAssetController;
 use App\Http\Controllers\CommunitySatisfactionSurveyController;
 use App\Http\Controllers\ComplaintManagementReportController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\InnovationDataController;
 use App\Http\Controllers\QualityIndicatorController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ServiceQualityPerceptionSurveyController;
@@ -55,6 +56,14 @@ Route::middleware('auth')->group(function () {
         Route::post('/upp', [ComplaintManagementReportController::class, 'store'])->name('upp.store');
         Route::put('/upp/{uppReport}', [ComplaintManagementReportController::class, 'update'])->name('upp.update');
         Route::delete('/upp/{uppReport}', [ComplaintManagementReportController::class, 'destroy'])->name('upp.destroy');
+    });
+    Route::prefix('input-inovasi')->middleware('permission:innovation.manage,quality-indicator.manage')->name('innovations.')->group(function () {
+        Route::get('/{type}', [InnovationDataController::class, 'index'])->name('index');
+        Route::post('/{type}', [InnovationDataController::class, 'store'])->name('store');
+        Route::put('/{type}/{record}', [InnovationDataController::class, 'update'])->name('update');
+        Route::delete('/{type}/{record}', [InnovationDataController::class, 'destroy'])->name('destroy');
+        Route::get('/{type}/ekspor-excel', [InnovationDataController::class, 'exportExcel'])->name('export.excel');
+        Route::get('/{type}/ekspor-csv', [InnovationDataController::class, 'exportCsv'])->name('export.csv');
     });
     Route::prefix('administrasi')->middleware('permission:admin.manage')->name('admin.')->group(function () {
         Route::get('/akses', [AccessManagementController::class, 'index'])->name('access.index');
