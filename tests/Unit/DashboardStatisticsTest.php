@@ -23,12 +23,12 @@ class DashboardStatisticsTest extends TestCase
                 $queries[] = $query;
                 if (str_contains($query, 'satu_sehat_condition')) {
                     return collect([
-                        (object) ['category' => 'condition', 'sent' => 110, 'visits' => 72],
-                        (object) ['category' => 'procedure', 'sent' => 45, 'visits' => 40],
-                        (object) ['category' => 'obs_ttv_respirasi', 'sent' => 30, 'visits' => 28],
-                        (object) ['category' => 'obs_ttv_spo2', 'sent' => 25, 'visits' => 24],
-                        (object) ['category' => 'medication_request', 'sent' => 18, 'visits' => 15],
-                        (object) ['category' => 'servicerequest_radiologi', 'sent' => 6, 'visits' => 6],
+                        (object) ['bucket' => '2026-11', 'category' => 'condition', 'sent' => 110, 'visits' => 80],
+                        (object) ['bucket' => '2026-11', 'category' => 'procedure', 'sent' => 45, 'visits' => 40],
+                        (object) ['bucket' => '2026-11', 'category' => 'obs_ttv_respirasi', 'sent' => 30, 'visits' => 28],
+                        (object) ['bucket' => '2026-11', 'category' => 'obs_ttv_spo2', 'sent' => 25, 'visits' => 24],
+                        (object) ['bucket' => '2026-11', 'category' => 'medication_request', 'sent' => 18, 'visits' => 15],
+                        (object) ['bucket' => '2026-11', 'category' => 'servicerequest_radiologi', 'sent' => 6, 'visits' => 6],
                     ]);
                 }
                 if (str_contains($query, 'satu_sehat_encounter')) {
@@ -77,6 +77,19 @@ class DashboardStatisticsTest extends TestCase
         $this->assertSame(92, $result['series'][10]['satusehat_sent']);
         $this->assertSame(144, $result['series'][10]['satusehat_total']);
         $this->assertSame(63.9, $result['series'][10]['satusehat_percentage']);
+        $this->assertSame(110, $result['series'][10]['satusehat_condition_sent']);
+        $this->assertSame(55.6, $result['series'][10]['satusehat_condition_percentage']);
+        $this->assertSame(202, $result['series'][10]['satusehat_basic_sent']);
+        $this->assertSame(124, $result['series'][10]['satusehat_supporting_sent']);
+        $this->assertSame(326, $result['series'][10]['satusehat_all_sent']);
+        $this->assertSame(59.8, $result['series'][10]['satusehat_overall_score']);
+        $this->assertSame('1000266238', $result['satusehat']['orgCode']);
+        $this->assertStringContainsString('7afbe4cf-32df-4738-a833-2ab378271300', $result['satusehat']['dashboardUrl']);
+        $this->assertSame(1, $result['satusehat']['compliance']['categoryNumber']);
+        $this->assertSame('Kategori 1', $result['satusehat']['compliance']['categoryLabel']);
+        $this->assertSame(202, $result['satusehat']['compliance']['basic']['totalSent']);
+        $this->assertSame(124, $result['satusehat']['compliance']['supporting']['totalSent']);
+        $this->assertSame(59.8, $result['satusehat']['compliance']['basic']['averagePercentage']);
         $this->assertSame(92, $result['satusehat']['totalSent']);
         $this->assertSame(144, $result['satusehat']['totalVisits']);
         $this->assertSame(52, $result['satusehat']['unsent']);
@@ -95,7 +108,10 @@ class DashboardStatisticsTest extends TestCase
         $this->assertSame(92, $categoriesByKey->get('encounter')->sent);
         $this->assertSame(63.9, $categoriesByKey->get('encounter')->percentage);
         $this->assertSame(110, $categoriesByKey->get('condition')->sent);
-        $this->assertSame(50.0, $categoriesByKey->get('condition')->percentage);
+        $this->assertSame(55.6, $categoriesByKey->get('condition')->percentage);
+        $this->assertSame('Dasar', $categoriesByKey->get('condition')->resourceClass);
+        $this->assertSame('Dasar', $categoriesByKey->get('encounter')->resourceClass);
+        $this->assertSame('Penunjang', $categoriesByKey->get('observation_ttv')->resourceClass);
         $this->assertSame(55, $categoriesByKey->get('observation_ttv')->sent);
         $this->assertSame(28, $categoriesByKey->get('observation_ttv')->visits);
         $this->assertCount(2, $categoriesByKey->get('observation_ttv')->subItems);
@@ -103,6 +119,10 @@ class DashboardStatisticsTest extends TestCase
         $this->assertSame(6, $categoriesByKey->get('service_request')->sent);
         $this->assertSame(326, $result['summary']['satusehat_all_resources_total']);
         $this->assertSame(6, $result['summary']['satusehat_active_categories_count']);
+        $this->assertSame(110, $result['summary']['satusehat_condition_sent_total']);
+        $this->assertSame(124, $result['summary']['satusehat_supporting_sent_total']);
+        $this->assertSame(59.8, $result['summary']['satusehat_overall_score']);
+        $this->assertSame(1, $result['summary']['satusehat_kemenkes_category']);
         $this->assertSame(40.0, $result['summary']['mjkn_adoption_rate']);
         $this->assertSame(60, $result['mjkn']['totalBooking']);
         $this->assertSame(48, $result['mjkn']['checkin']);
@@ -130,7 +150,7 @@ class DashboardStatisticsTest extends TestCase
             $mock->shouldReceive('select')->times(8)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'satu_sehat_condition')) {
                     return collect([
-                        (object) ['category' => 'condition', 'sent' => 5, 'visits' => 4],
+                        (object) ['bucket' => '2026-11-02', 'category' => 'condition', 'sent' => 5, 'visits' => 4],
                     ]);
                 }
                 if (str_contains($query, 'satu_sehat_encounter')) {
@@ -176,6 +196,11 @@ class DashboardStatisticsTest extends TestCase
         $this->assertSame(3, $result['series'][1]['mjkn_checkin']);
         $this->assertSame(6, $result['series'][1]['satusehat_sent']);
         $this->assertSame(66.7, $result['series'][1]['satusehat_percentage']);
+        $this->assertSame(5, $result['series'][1]['satusehat_condition_sent']);
+        $this->assertSame(44.4, $result['series'][1]['satusehat_condition_percentage']);
+        $this->assertSame(11, $result['series'][1]['satusehat_all_sent']);
+        $this->assertSame(55.6, $result['series'][1]['satusehat_overall_score']);
+        $this->assertSame(4, $result['satusehat']['compliance']['categoryNumber']);
         $this->assertSame(4, $result['summary']['mjkn_booking_total']);
         $this->assertSame(3, $result['summary']['mjkn_checkin_total']);
         $this->assertSame(7, $result['summary']['ralan_selected']);

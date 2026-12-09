@@ -24,10 +24,12 @@ class WarmAllDashboards extends Command
         $from30 = $today->subDays(29);
         $failures = 0;
 
-        // 1. Dashboard Utama (range hari ini, revenue-only, mingguan, bulanan minggu 1-4, 12 bulan)
+        // 1. Dashboard Utama (range hari ini, 7 hari, bulan ini, revenue-only, mingguan, bulanan minggu 1-4, 12 bulan)
         try {
             $dashboard->get($today, $today, true, false, true);
             $dashboard->statistics($today, 'range', $today->year, $today->month, $today, $today, false);
+            $dashboard->statistics($today, 'range', $today->year, $today->month, $today->subDays(6), $today, false);
+            $dashboard->statistics($today, 'range', $today->year, $today->month, $today->startOfMonth(), $today, false);
             $dashboard->statistics($today, 'weekly', $today->year, $today->month, null, null, false);
             $dashboard->statistics($today, 'monthly_weeks', $today->year, $today->month, null, null, false);
             $dashboard->statistics($today, 'monthly', $today->year, $today->month, null, null, false);
@@ -67,6 +69,10 @@ class WarmAllDashboards extends Command
                     ($module === 'pelayanan' && in_array($report, ['rawat-jalan', 'rawat-inap', 'igd'], true))
                     || ($module === 'kasir' && $report === 'dashboard-pendapatan')
                 )) {
+                    if ($module === 'pelayanan' && $report === 'rawat-jalan') {
+                        $reports->get($module, $report, $today->subDays(6), $today);
+                        $reports->get($module, $report, $today->startOfMonth(), $today);
+                    }
                     foreach ([3, 6, 9] as $months) {
                         $rangeStart = $today->startOfMonth()->subMonths($months - 1);
                         $reports->get($module, $report, $rangeStart, $today);

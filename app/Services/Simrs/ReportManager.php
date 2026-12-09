@@ -88,7 +88,7 @@ class ReportManager
             $revisionTag = $this->revisionTag($module, CarbonImmutable::today(config('app.timezone')));
 
             return implode(':', [
-                'simrs', 'report', 'schema-v16', config('simrs.report_cache_version'), $revisionTag,
+                'simrs', 'report', 'schema-v17', config('simrs.report_cache_version'), $revisionTag,
                 $module, $report, 'snapshot',
             ]);
         }
@@ -97,7 +97,7 @@ class ReportManager
             $revisionTag = $this->revisionTag($module, $to);
 
             return implode(':', [
-                'simrs', 'report', 'schema-v16', config('simrs.report_cache_version'), $revisionTag,
+                'simrs', 'report', 'schema-v17', config('simrs.report_cache_version'), $revisionTag,
                 $module, $report, 'year-'.$from->year,
             ]);
         }
@@ -105,7 +105,7 @@ class ReportManager
         $revisionTag = $this->revisionTag($module, $to);
 
         return implode(':', [
-            'simrs', 'report', 'schema-v16', config('simrs.report_cache_version'), $revisionTag,
+            'simrs', 'report', 'schema-v17', config('simrs.report_cache_version'), $revisionTag,
             $module, $report, $from->toDateString(), $to->toDateString(),
         ]);
     }

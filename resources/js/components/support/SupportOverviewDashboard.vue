@@ -8,6 +8,7 @@ import {
     BeakerIcon,
     CalendarDaysIcon,
 } from "@heroicons/vue/24/outline";
+import LoadingAlertBanner from "../shared/LoadingAlertBanner.vue";
 
 const VueApexCharts = defineAsyncComponent(() => import("vue3-apexcharts"));
 const props = defineProps({
@@ -333,6 +334,14 @@ const medicineMaximum = computed(() =>
             </div>
             <p v-if="errorMessage" class="rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">{{ errorMessage }}</p>
         </section>
+
+        <LoadingAlertBanner
+            :visible="loading"
+            title="Memuat Data Penunjang"
+            :message="`Sedang mengambil data & grafik penunjang periode ${fromDate} s/d ${toDate}...`"
+            tone="teal"
+        />
+
         <section class="overflow-hidden rounded-2xl bg-white shadow-sm">
             <header class="border-b border-slate-100 p-5">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

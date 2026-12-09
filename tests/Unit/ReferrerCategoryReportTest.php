@@ -14,7 +14,7 @@ class ReferrerCategoryReportTest extends TestCase
     public function test_outpatient_referrers_are_grouped_into_facility_categories(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(9)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, "THEN 'Rumah Sakit'")) {
                     $this->assertStringContainsString("THEN 'Dokter Praktek'", $query);
                     $this->assertStringContainsString("THEN 'Klinik'", $query);
@@ -37,11 +37,18 @@ class ReferrerCategoryReportTest extends TestCase
                         (object) ['label' => 'Datang Sendiri', 'total' => 10],
                     ]);
                 }
-                if (str_contains($query, "status_poli = 'Baru'")) {
-                    return collect([(object) ['poli' => 'Poli Umum', 'baru' => 3, 'lama' => 5, 'total' => 8]]);
+                if (str_contains($query, 'stts_group')) {
+                    return collect([(object) [
+                        'tgl' => '2026-11-01', 'tgl_label' => '01-11-2026', 'stts_group' => 'Terlayani',
+                        'poli' => 'Poli Umum', 'dokter' => 'dr. Andi', 'cara_bayar' => 'BPJS',
+                        'baru' => 3, 'lama' => 5, 'total' => 8,
+                    ]]);
                 }
-                if (str_contains($query, "p.jk = 'L'")) {
-                    return collect([(object) ['poli' => 'Poli Umum', 'laki_laki' => 4, 'perempuan' => 4, 'total' => 8]]);
+                if (str_contains($query, 'age_group')) {
+                    return collect([
+                        (object) ['poli' => 'Poli Umum', 'jk' => 'L', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 4],
+                        (object) ['poli' => 'Poli Umum', 'jk' => 'P', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 4],
+                    ]);
                 }
 
                 return collect([(object) ['label' => 'Data', 'total' => 8]]);

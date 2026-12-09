@@ -65,6 +65,42 @@ class DashboardDataTest extends TestCase
             ->assertOk();
     }
 
+    public function test_chart_endpoint_returns_satusehat_delivery_data_for_selected_period(): void
+    {
+        $user = $this->userWithPermissions(['dashboard.view']);
+
+        $this->mock(DashboardService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('statistics')->once()->withArgs(fn ($asOf, $period, $year, $month) => $period === 'monthly_weeks'
+                && $year === 2026
+                && $month === 12)->andReturn([
+                    'period' => 'monthly_weeks',
+                    'year' => 2026,
+                    'month' => 12,
+                    'from' => '2026-12-01',
+                    'to' => '2026-12-31',
+                    'series' => collect([['bucket' => 'W1', 'label' => 'Minggu 1 (1-7)', 'satusehat_all_sent' => 450, 'satusehat_overall_score' => 72.5]]),
+                    'satusehat' => [
+                        'orgCode' => '1000266238',
+                        'totalSent' => 150,
+                        'totalAllResourcesSent' => 450,
+                        'compliance' => ['categoryNumber' => 1, 'categoryLabel' => 'Kategori 1'],
+                    ],
+                    'summary' => ['satusehat_sent_total' => 150],
+                ]);
+        });
+
+        $this->actingAs($user)
+            ->getJson('/dashboard/data?period=monthly_weeks&year=2026&month=12')
+            ->assertOk()
+            ->assertJsonPath('period', 'monthly_weeks')
+            ->assertJsonPath('from', '2026-12-01')
+            ->assertJsonPath('to', '2026-12-31')
+            ->assertJsonPath('satusehat.orgCode', '1000266238')
+            ->assertJsonPath('satusehat.totalAllResourcesSent', 450)
+            ->assertJsonPath('satusehat.compliance.categoryLabel', 'Kategori 1')
+            ->assertJsonPath('series.0.satusehat_all_sent', 450);
+    }
+
     private function userWithPermissions(array $permissionNames): User
     {
         $user = User::factory()->create();

@@ -15,7 +15,7 @@ class OutpatientGeneralRevenueTest extends TestCase
     {
         config(['simrs.general_payer_codes' => ['A09']]);
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query, array $bindings = []): Collection {
+            $mock->shouldReceive('select')->times(9)->andReturnUsing(function (string $query, array $bindings = []): Collection {
                 if (str_contains($query, "'Tindakan Dokter'")) {
                     $this->assertStringContainsString('r.kd_pj IN (?)', $query);
                     $this->assertStringContainsString('x.tgl_perawatan>=?', $query);
@@ -24,11 +24,18 @@ class OutpatientGeneralRevenueTest extends TestCase
 
                     return collect([(object) ['komponen' => 'Tindakan Dokter', 'total' => '125000.00']]);
                 }
-                if (str_contains($query, "status_poli = 'Baru'")) {
-                    return collect([(object) ['poli' => 'Umum', 'baru' => 1, 'lama' => 1, 'total' => 2]]);
+                if (str_contains($query, 'stts_group')) {
+                    return collect([(object) [
+                        'tgl' => '2026-11-01', 'tgl_label' => '01-11-2026', 'stts_group' => 'Terlayani',
+                        'poli' => 'Umum', 'dokter' => 'dr. Andi', 'cara_bayar' => 'UMUM',
+                        'baru' => 1, 'lama' => 1, 'total' => 2,
+                    ]]);
                 }
-                if (str_contains($query, "p.jk = 'L'")) {
-                    return collect([(object) ['poli' => 'Umum', 'laki_laki' => 1, 'perempuan' => 1, 'total' => 2]]);
+                if (str_contains($query, 'age_group')) {
+                    return collect([
+                        (object) ['poli' => 'Umum', 'jk' => 'L', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 1],
+                        (object) ['poli' => 'Umum', 'jk' => 'P', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 1],
+                    ]);
                 }
 
                 return collect([(object) ['label' => 'Data', 'total' => 2]]);

@@ -419,3 +419,100 @@ Kedua query tersebut memfilter `reg_periksa.tgl_registrasi` tanpa indeks sehingg
 - `npm run build` (`vite build`) lulus dalam `7.57s`.
 - `php vendor/bin/pint --test` pada seluruh 10 file PHP terkait lulus (`passed`).
 - `php artisan test --compact` pada 6 suite terkait (`SupportDashboardTest`, `SupportReportCatalogTest`, `PharmacyMedicineReportTest`, `PharmacyStockDetailTest`, `ReportCacheTest`, `UnifiedDashboardCacheTest`) lulus penuh: **23 passed (234 assertions)** dalam `31.49s`.
+
+## 2026-12-09 - Tren Pencapaian Keseluruhan Satu Sehat & Klasifikasi Kategori Kemenkes (Kode `1000266238`)
+
+### Konteks
+
+Menindaklanjuti permintaan untuk melengkapi Dashboard Utama dengan **tren pencapaian keseluruhan data terkirim ke Satu Sehat** yang disesuaikan dengan standar Dashboard Aliran Data SATUSEHAT Kemenkes (`https://satusehat.kemkes.go.id/data/dashboard/7afbe4cf-32df-4738-a833-2ab378271300`) untuk **Kode Satu Sehat `1000266238` (RS Mutiara Sukma)**.
+
+### Implementasi
+
+- **Identitas Organisasi & Konfigurasi (`config/simrs.php`)**: menambahkan `satusehat_org_code` (`1000266238`), `satusehat_facility_name` (`RS Mutiara Sukma`), dan `satusehat_dashboard_url`.
+- **Agregasi Tren Keseluruhan & Kepatuhan Kemenkes (`DashboardService::statistics`, `v9`)**:
+  - Memperluas `satusehatCategoryRows()` agar mengelompokkan hasil seluruh 32 tabel non-Encounter sekaligus per `bucket` waktu (`DATE_FORMAT(r.tgl_registrasi, ?)`), dengan benchmark live **100 ms** (1 bulan) dan **247 ms** (3 bulan) berkat CTE rentang primary key `r.no_rawat`.
+  - Setiap titik `series` kini memuat `satusehat_condition_sent`, `satusehat_condition_visits`, `satusehat_condition_percentage`, `satusehat_basic_sent` (`Encounter + Condition`), `satusehat_supporting_sent` (15 kategori penunjang), `satusehat_all_sent` (total keseluruhan resource FHIR), dan `satusehat_overall_score` (`(% Encounter + % Condition) / 2`).
+  - Menambahkan perhitungan otomatis **Klasifikasi Kategori Kemenkes (`compliance`)** (`Kategori 1`–`5` berdasarkan ambang `Encounter > 50%`, `Condition > 50%`, dan ketersediaan Resource Penunjang) serta pembagian **Resource Dasar vs Resource Penunjang** di payload `satusehat` & `summary`.
+- **Dashboard Utama UI (`SatusehatSummaryPanel.vue` & `DashboardApp.vue`)**:
+  - Menampilkan badge **Kode Satu Sehat: `1000266238`**, badge aktif **Kategori Kemenkes**, tautan langsung ke Dashboard Kemenkes, 5 kartu KPI (*Total Keseluruhan Data*, *Dasar · Encounter*, *Dasar · Condition*, *Resource Penunjang*, *Capaian Kemenkes*), serta 3 mode grafik pada tab **Tren Keseluruhan** (`Keseluruhan + %`, `Dasar vs Penunjang`, dan `Persentase Dasar (%)` lengkap dengan garis target `>50%`).
+  - Menambahkan blok **Pembagian Resource Kemenkes** dan matriks **Kategori 1–5 Kemenkes**, serta filter `Resource Dasar` / `Resource Penunjang` di tab **Kategori (17)**.
+
+### Bukti Verifikasi
+
+- `npm run build` (`vite build`) lulus dalam `17.29s`.
+- `php vendor/bin/pint --test` pada `config/simrs.php`, `DashboardService.php`, dan `DashboardStatisticsTest.php` lulus (`passed`).
+- `php artisan test --compact` pada 5 suite terkait (`DashboardStatisticsTest`, `DashboardDataTest`, `DashboardDisplayModeTest`, `VueFrontendContractTest`, `UnifiedDashboardCacheTest`) lulus penuh: **21 passed (207 assertions)** dalam `30.86s`.
+
+## 2026-12-09 - Kontrol Periode Pengiriman Satu Sehat pada Dashboard Utama
+
+### Konteks
+
+Menambahkan pemilih periode khusus di dalam panel Satu Sehat pada Dashboard Utama agar pengguna dapat melihat hasil capaian, tren keseluruhan, 17 kategori FHIR, serta unit pengirim Satu Sehat berdasarkan periode tertentu (`Hari Ini`, `Mingguan (7 Hari)`, `Bulan Ini`, `Minggu 1-4`, `3/6/9 Bulan`, `12 Bulan`, atau `Rentang Tanggal`) secara instan tanpa memuat ulang seluruh halaman dashboard.
+
+### Implementasi
+
+- **`DashboardApp.vue` & `SatusehatSummaryPanel.vue`**: menambahkan toolbar **Periode Satu Sehat** di dalam panel Satu Sehat lengkap dengan tampilan rentang tanggal aktif (`activeFrom s/d activeTo`), tombol preset (`Hari Ini`, `Mingguan (7 Hari)`, `Bulan Ini`, `Minggu 1-4`, `3/6/9 Bulan`, `12 Bulan`, `Rentang Tanggal`), pemilih bulan/tahun/tanggal, toggle `Minggu 1-4` vs `Per Hari`, serta tombol `Ikuti Dashboard` dan `Perbarui` yang memanggil endpoint `/dashboard/data` dengan `AbortController` dan tetap tersinkronisasi bila filter global Dashboard Utama diubah.
+- **`WarmAllDashboards.php`**: memperluas pre-warming Dashboard Utama agar turut menghangatkan preset `7 Hari` dan `Bulan Ini` (`range`) di cache Redis SWR sehingga seluruh tombol preset periode di panel Satu Sehat memiliki cache hit instan.
+
+### Bukti Verifikasi
+
+- `npm run build` (`vite build`) lulus dalam `7.92s`.
+- `php vendor/bin/pint --test` pada `WarmAllDashboards.php`, `DashboardDataTest.php`, dan `UnifiedDashboardCacheTest.php` lulus (`passed`).
+- `php artisan test --compact` pada 5 suite terkait (`DashboardStatisticsTest`, `DashboardDataTest`, `DashboardDisplayModeTest`, `VueFrontendContractTest`, `UnifiedDashboardCacheTest`) lulus penuh: **22 passed (216 assertions)** dalam `5.43s`.
+
+## 2026-12-10 - Alert "Memuat Data" Otomatis Saat Pilih Periode & Load Data
+
+### Konteks
+
+Pengguna meminta indikator/alert visual **Memuat Data** yang muncul langsung setiap kali pengguna memilih preset periode, menekan tombol `Tampilkan`/`Terapkan`/`Perbarui`, atau memuat ulang data di seluruh dashboard agar pengguna selalu mendapat umpan balik instan selama proses loading berlangsung.
+
+### Implementasi
+
+- **`LoadingAlertBanner.vue`**: komponen alert Vue 3 reusable yang merender baik banner inline maupun floating toast kanan atas (`role="alert"`) dengan ikon berputar serta keterangan aksi & rentang tanggal yang sedang dimuat (`teal`, `sky`, `purple`).
+- **Integrasi Menyeluruh (dengan `nextTick()` sebelum navigasi penuh & indikator penuh selama AJAX)**:
+  - `DashboardApp.vue` (Periode Data Dashboard Utama + dropdown & tombol `Perbarui` Statistik Pelayanan)
+  - `SatusehatSummaryPanel.vue` (Periode Satu Sehat via AJAX `/dashboard/data`)
+  - `SupportOverviewDashboard.vue` (`/penunjang` AJAX)
+  - `ServiceReportDashboard.vue` (Pelayanan: Rawat Jalan, Rawat Inap, IGD)
+  - `SupportReportDashboard.vue` (Farmasi, Lab, Radiologi, Mutu)
+  - `AdministrativeReportDashboard.vue` (Tata Usaha / Dashboard Pendapatan & Keuangan)
+
+### Bukti Verifikasi
+
+- `npm run build` (`vite build`) lulus dalam `7.48s` (bundle `LoadingAlertBanner-VdrQyS0Y.js`).
+- `php artisan test --compact` pada 5 suite terkait (`VueFrontendContractTest`, `DashboardDisplayModeTest`, `DashboardDataTest`, `SupportDashboardTest`, `ReportDateFilterTest`) lulus penuh: **20 passed (130 assertions)** dalam `28.61s`.
+
+## 2026-12-10 - Optimasi Lanjutan & AJAX Period Switching Dashboard Rawat Jalan
+
+### Akar Masalah (Benchmark Langsung DB SIMRS)
+
+Pengukuran uncached `ReportManager::get('pelayanan', 'rawat-jalan', ...)` pada koneksi `simrs` (`reg_periksa` ~1,2 juta baris dengan hanya `PRIMARY (no_rawat)` dan tanpa indeks `tgl_registrasi`, serta `referensi_mobilejkn_bpjs.no_rawat` tanpa indeks) menunjukkan:
+
+- **1 hari (`2026-12-08`)**: **15.148,6 ms** (17 query).
+- **1 bulan (`2026-11`)**: **49.683,3 ms** (`#17` TaskID saja **37.782,0 ms**).
+- **3 bulan (`2026-09..11`)**: **118.553,7 ms** (`#17` TaskID saja **104.724,0 ms** karena full scan pada `referensi_mobilejkn_bpjs.no_rawat`), ditambah full-page reload pada UI Vue setiap pergantian periode.
+
+Verifikasi terhadap 197.315 baris `reg_periksa` (2025–2026) memastikan selisih tanggal antara prefix `no_rawat` (`YYYY/MM/DD/`) dan `tgl_registrasi` maksimal 18 hari (`over_30_days = 0`, `Non-YYYY/MM/DD rows = 0`), sehingga jendela `±30 hari` pada `no_rawat` menjamin cakupan 100% baris tanpa kehilangan data.
+
+### Perubahan yang Diterapkan
+
+- **`app/Services/Simrs/ServiceVolumeReport.php`**:
+  - Mengkonsolidasikan 7 query `reg_periksa` menjadi 1 query terpadu (`outpatientRegistration`) dan 5 query demografi menjadi 1 query (`outpatientDemographicsConsolidated`), memangkas total query Rawat Jalan dari **17 → 9 query**.
+  - Menerapkan filter primary key `r.no_rawat >= YYYY/MM/DD/ AND r.no_rawat < YYYY/MM/DD/` (`±30 hari`) pada query Rawat Jalan (`registration()`, `outpatientRegistration()`, `referrerCategories()`, `topDiseases`, `topProcedures`, `topBillingActions`, `outpatientDemographicsConsolidated()`, dan `outpatientMobileJkn()`).
+  - Mengoptimalkan query TaskID Bridging (`referensi_mobilejkn_bpjs_taskid`) memakai batas `t.no_rawat` (`±30 hari`) + derived table `(SELECT DISTINCT no_rawat FROM referensi_mobilejkn_bpjs WHERE tanggalperiksa >= ? AND tanggalperiksa < ?)`.
+- **`app/Services/Simrs/DashboardService.php`**: menerapkan optimasi subquery TaskID & batas `no_rawat` yang sama pada `$mjknTaskRows` ketika `$includeTaskIds = true`.
+- **`app/Http/Controllers/ReportController.php` & `resources/js/components/reports/ServiceReportDashboard.vue`**:
+  - Menambahkan `report_payload` cache (SWR `1800s` fresh / `7200s` stale untuk rentang `>= 60 hari`), menyertakan metadata `cache` (`store`, `hit`, `stale`), dan merespons JSON saat `$summaryCardReport && $request->wantsJson()`.
+  - Mengganti navigasi `window.location.assign` di `ServiceReportDashboard.vue` dengan `fetch()` AJAX (`Accept: application/json`, `AbortController`, `history.replaceState`), indikator `LoadingAlertBanner`, badge status cache (`Redis` / `Cache Lokal`), dan grafik tanpa animasi lambat (`animations: { enabled: false }`).
+- **`app/Services/Simrs/ReportManager.php` & `app/Console/Commands/WarmAllDashboards.php`**: menaikkan versi skema cache ke `schema-v17` dan menambahkan pre-warming `7 Hari` & `Bulan Ini` untuk `pelayanan:rawat-jalan` pada `--long-ranges`.
+
+### Benchmark Setelah Optimasi & Bukti Verifikasi
+
+- **Benchmark live DB SIMRS (uncached)**:
+  - `1 hari (2026-12-08)`: **15.148,6 ms → 2.110,4 ms** (~7,2× lebih cepat; 9 query).
+  - `1 bulan (2026-11)`: **49.683,3 ms → 4.149,8 ms** (~12× lebih cepat; TaskID **37.782 ms → 158,5 ms**).
+  - `3 bulan (2026-09..11)`: **118.553,7 ms → 4.770,8 ms** (~25× lebih cepat; TaskID **104.724 ms → 402,9 ms**).
+  - `6 bulan (2026-06..11)`: **7.373,9 ms** (9 query uncached; `< 10 ms` dari cache).
+- **`npm run build` (`vite build`)**: lulus dalam `26.97s` (`ServiceReportDashboard-CavYIId7.js`).
+- **`php vendor/bin/pint --test`** (11 file PHP terkait): lulus (`passed`).
+- **`php artisan test --compact`** (10 suite terkait Rawat Jalan, Cache, & Endpoint JSON): **23 passed (306 assertions)** dalam `1.35s`.

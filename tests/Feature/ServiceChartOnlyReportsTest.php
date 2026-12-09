@@ -113,6 +113,37 @@ class ServiceChartOnlyReportsTest extends TestCase
             ->assertSee('10 Tindakan Billing Terbanyak Rawat Jalan', false);
     }
 
+    public function test_outpatient_endpoint_serves_json_for_ajax_period_switching(): void
+    {
+        $user = $this->serviceUser();
+        $this->mock(ReadOnlySimrs::class, fn (MockInterface $mock) => $mock->shouldReceive('healthy')->twice()->andReturnTrue());
+        $this->mock(ReportManager::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('has')->twice()->andReturnFalse();
+            $mock->shouldReceive('get')->twice()->andReturn([
+                'summary' => ['Total kunjungan' => 10],
+                'mjkn' => ['totalBooking' => 4, 'checkin' => 3],
+                'sections' => [[
+                    'title' => 'Pelayanan Per Cara Bayar',
+                    'columns' => ['label' => 'Kategori', 'total' => 'Jumlah'],
+                    'formats' => ['total' => 'number'],
+                    'rows' => collect([(object) ['label' => 'BPJS', 'total' => 10]]),
+                ]],
+            ]);
+        });
+
+        // Initial HTML load populates compiled report_payload cache
+        $this->actingAs($user)->get('/laporan/pelayanan/rawat-jalan?from=2026-11-01&to=2026-11-02')->assertOk();
+
+        // Subsequent JSON AJAX request serves straight from Redis/cache with cache.hit=true
+        $this->actingAs($user)->getJson('/laporan/pelayanan/rawat-jalan?from=2026-11-01&to=2026-11-02')
+            ->assertOk()
+            ->assertJsonPath('report', 'rawat-jalan')
+            ->assertJsonPath('from', '2026-11-01')
+            ->assertJsonPath('to', '2026-11-02')
+            ->assertJsonPath('mjkn.totalBooking', 4)
+            ->assertJsonPath('cache.hit', true);
+    }
+
     private function serviceUser(): User
     {
         $user = User::factory()->create();

@@ -31,4 +31,7 @@ return [
     'incremental_lock_seconds' => (int) env('SIMRS_INCREMENTAL_LOCK_SECONDS', 540),
     'incremental_initial_days' => (int) env('SIMRS_INCREMENTAL_INITIAL_DAYS', 90),
     'incremental_sync_interval_minutes' => (int) env('SIMRS_INCREMENTAL_INTERVAL_MINUTES', 10),
+    'satusehat_org_code' => env('SATUSEHAT_ORG_CODE', '1000266238'),
+    'satusehat_facility_name' => env('SATUSEHAT_FACILITY_NAME', 'RS Mutiara Sukma'),
+    'satusehat_dashboard_url' => env('SATUSEHAT_DASHBOARD_URL', 'https://satusehat.kemkes.go.id/data/dashboard/7afbe4cf-32df-4738-a833-2ab378271300'),
 ];

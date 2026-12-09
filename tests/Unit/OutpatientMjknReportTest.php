@@ -15,7 +15,7 @@ class OutpatientMjknReportTest extends TestCase
     public function test_outpatient_report_computes_mjkn_usage_and_bridging_task_ids(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(9)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'referensi_mobilejkn_bpjs_taskid')) {
                     return collect([
                         (object) ['task_id' => '3', 'total' => 12, 'mjkn' => 8, 'non_mjkn' => 4],
@@ -31,14 +31,18 @@ class OutpatientMjknReportTest extends TestCase
                         (object) ['poli' => 'Poli Anak', 'status' => 'Belum', 'jenis_kunjungan' => '1 (Rujukan FKTP)', 'total' => 3],
                     ]);
                 }
-                if (str_contains($query, "DATE_FORMAT(r.tgl_registrasi, '%d-%m-%Y')")) {
-                    return collect([(object) ['label' => '01-11-2026', 'total' => 20]]);
+                if (str_contains($query, 'stts_group')) {
+                    return collect([(object) [
+                        'tgl' => '2026-11-01', 'tgl_label' => '01-11-2026', 'stts_group' => 'Terlayani',
+                        'poli' => 'Poli Penyakit Dalam', 'dokter' => 'dr. Budi', 'cara_bayar' => 'BPJS',
+                        'baru' => 5, 'lama' => 15, 'total' => 20,
+                    ]]);
                 }
-                if (str_contains($query, "status_poli = 'Baru'")) {
-                    return collect([(object) ['poli' => 'Poli Penyakit Dalam', 'baru' => 5, 'lama' => 15, 'total' => 20]]);
-                }
-                if (str_contains($query, "p.jk = 'L'")) {
-                    return collect([(object) ['poli' => 'Poli Penyakit Dalam', 'laki_laki' => 9, 'perempuan' => 11, 'total' => 20]]);
+                if (str_contains($query, 'age_group')) {
+                    return collect([
+                        (object) ['poli' => 'Poli Penyakit Dalam', 'jk' => 'L', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 9],
+                        (object) ['poli' => 'Poli Penyakit Dalam', 'jk' => 'P', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 11],
+                    ]);
                 }
 
                 return collect([(object) ['label' => 'Data', 'total' => 20]]);
@@ -64,15 +68,22 @@ class OutpatientMjknReportTest extends TestCase
     public function test_outpatient_report_degrades_gracefully_when_mjkn_tables_are_unavailable(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(9)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'referensi_mobilejkn_bpjs')) {
                     throw new RuntimeException('Table referensi_mobilejkn_bpjs does not exist');
                 }
-                if (str_contains($query, "status_poli = 'Baru'")) {
-                    return collect([(object) ['poli' => 'Poli Umum', 'baru' => 1, 'lama' => 1, 'total' => 2]]);
+                if (str_contains($query, 'stts_group')) {
+                    return collect([(object) [
+                        'tgl' => '2026-11-01', 'tgl_label' => '01-11-2026', 'stts_group' => 'Terlayani',
+                        'poli' => 'Poli Umum', 'dokter' => 'dr. Andi', 'cara_bayar' => 'BPJS',
+                        'baru' => 1, 'lama' => 1, 'total' => 2,
+                    ]]);
                 }
-                if (str_contains($query, "p.jk = 'L'")) {
-                    return collect([(object) ['poli' => 'Poli Umum', 'laki_laki' => 1, 'perempuan' => 1, 'total' => 2]]);
+                if (str_contains($query, 'age_group')) {
+                    return collect([
+                        (object) ['poli' => 'Poli Umum', 'jk' => 'L', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 1],
+                        (object) ['poli' => 'Poli Umum', 'jk' => 'P', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 1],
+                    ]);
                 }
 
                 return collect([(object) ['label' => 'Data', 'total' => 2]]);

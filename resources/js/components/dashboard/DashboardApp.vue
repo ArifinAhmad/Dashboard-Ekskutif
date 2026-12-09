@@ -1,10 +1,11 @@
 <script setup>
 import axios from 'axios';
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ArrowPathIcon, BanknotesIcon, BuildingOffice2Icon, Cog6ToothIcon, ExclamationTriangleIcon, UserGroupIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import StatCard from './StatCard.vue';
 import MjknSummaryPanel from '../shared/MjknSummaryPanel.vue';
 import SatusehatSummaryPanel from '../shared/SatusehatSummaryPanel.vue';
+import LoadingAlertBanner from '../shared/LoadingAlertBanner.vue';
 import UppDashboardPanel from './UppDashboardPanel.vue';
 import InnovationDashboardPanel from './InnovationDashboardPanel.vue';
 
@@ -41,6 +42,9 @@ const filter = reactive({
 });
 const bucketGrouping = ref(props.filter.displayMode === 'month' ? 'weeks' : 'days');
 const loading = ref(false);
+const navigating = ref(false);
+const loadingAlertMessage = ref('Sedang mengambil dan menyiapkan data Dashboard Utama...');
+const isBusyLoading = computed(() => loading.value || navigating.value);
 const error = ref('');
 const targetOpen = ref(false);
 const targetSaving = ref(false);
@@ -86,6 +90,13 @@ const displaySeries = computed(() => {
                 satusehat_sent: 0,
                 satusehat_total: 0,
                 satusehat_percentage: 0,
+                satusehat_condition_sent: 0,
+                satusehat_condition_visits: 0,
+                satusehat_condition_percentage: 0,
+                satusehat_basic_sent: 0,
+                satusehat_supporting_sent: 0,
+                satusehat_all_sent: 0,
+                satusehat_overall_score: 0,
             });
         }
         const entry = grouped.get(key);
@@ -97,8 +108,19 @@ const displaySeries = computed(() => {
         entry.mjkn_batal += Number(row.mjkn_batal || 0);
         entry.satusehat_sent += Number(row.satusehat_sent || 0);
         entry.satusehat_total += Number(row.satusehat_total || 0);
+        entry.satusehat_condition_sent += Number(row.satusehat_condition_sent || 0);
+        entry.satusehat_condition_visits += Number(row.satusehat_condition_visits || 0);
+        entry.satusehat_basic_sent += Number(row.satusehat_basic_sent || 0);
+        entry.satusehat_supporting_sent += Number(row.satusehat_supporting_sent || 0);
+        entry.satusehat_all_sent += Number(row.satusehat_all_sent || 0);
         entry.satusehat_percentage = entry.satusehat_total > 0
             ? Math.round((entry.satusehat_sent / entry.satusehat_total) * 1000) / 10
+            : 0;
+        entry.satusehat_condition_percentage = entry.satusehat_total > 0
+            ? Math.round((Math.min(entry.satusehat_total, entry.satusehat_condition_visits) / entry.satusehat_total) * 1000) / 10
+            : 0;
+        entry.satusehat_overall_score = entry.satusehat_total > 0
+            ? Math.round(((entry.satusehat_percentage + entry.satusehat_condition_percentage) / 2) * 10) / 10
             : 0;
     });
 
@@ -148,9 +170,17 @@ const mjknSeries = computed(() => [
 const mjknPanel = computed(() => state.statistics.mjkn || null);
 
 const satusehatPanel = computed(() => state.statistics.satusehat || null);
+const satusehatFrom = computed(() => state.statistics.from || filter.from);
+const satusehatTo = computed(() => state.statistics.to || filter.to);
 const satusehatSentSeries = computed(() => seriesValues('satusehat_sent'));
 const satusehatTotalSeries = computed(() => seriesValues('satusehat_total'));
 const satusehatPercentageSeries = computed(() => seriesValues('satusehat_percentage'));
+const satusehatBasicSeries = computed(() => seriesValues('satusehat_basic_sent'));
+const satusehatSupportingSeries = computed(() => seriesValues('satusehat_supporting_sent'));
+const satusehatAllSeries = computed(() => seriesValues('satusehat_all_sent'));
+const satusehatConditionSentSeries = computed(() => seriesValues('satusehat_condition_sent'));
+const satusehatConditionPercentageSeries = computed(() => seriesValues('satusehat_condition_percentage'));
+const satusehatOverallScoreSeries = computed(() => seriesValues('satusehat_overall_score'));
 
 const revenueSeries = computed(() => [
     { name: 'Rawat Jalan', data: revenueRows.value.map((row) => Math.round(Number(row.rawat_jalan || 0))) },
@@ -173,8 +203,19 @@ const revenueChartOptions = computed(() => ({
 
 const chartOptions = computed(() => ({ chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'inherit', animations: { enabled: true, speed: 240, dynamicAnimation: { enabled: false } }, events: { dataPointSelection: (_event, _context, config) => navigateToService(config.seriesIndex), legendClick: (_context, seriesIndex) => { navigateToService(seriesIndex); return false; } } }, colors: ['#0d9488', '#6366f1', '#f43f5e'], stroke: { curve: 'smooth', width: 3 }, markers: { size: 5, hover: { size: 7 } }, dataLabels: { enabled: true, offsetY: -8, formatter: (value) => Number(value).toLocaleString('id-ID'), style: { fontSize: '10px', fontWeight: 700 }, background: { enabled: true, borderRadius: 4, padding: 4, opacity: .88, borderWidth: 0 } }, grid: { borderColor: '#e2e8f0', strokeDashArray: 4, padding: { top: 18 } }, xaxis: { categories: trendCategories.value, labels: { style: { colors: '#94a3b8', fontSize: '10px' } } }, yaxis: { min: 0, forceNiceScale: true, labels: { formatter: (value) => Math.round(value).toLocaleString('id-ID') } }, legend: { position: 'top', horizontalAlign: 'right', onItemClick: { toggleDataSeries: false } }, tooltip: { shared: true, followCursor: true, y: { formatter: (value, { seriesIndex }) => `${Number(value).toLocaleString('id-ID')} kunjungan · klik ke dashboard ${['Rawat Jalan', 'Rawat Inap', 'IGD'][seriesIndex]}` } } }));
 
+const periodLabels = {
+    today: 'Hari Ini',
+    week: 'Mingguan (7 Hari)',
+    month: 'Bulan (Minggu 1-4)',
+    range: 'Rentang Tanggal',
+    months_3: '3 Bulan Terakhir',
+    months_6: '6 Bulan Terakhir',
+    months_9: '9 Bulan Terakhir',
+};
+
 const loadChart = async () => {
     loading.value = true;
+    loadingAlertMessage.value = `Memuat data statistik periode ${filter.period} (${filter.from} s/d ${filter.to})...`;
     error.value = '';
     try {
         const { data } = await axios.get(props.endpoints.data, { params: { period: filter.period, year: filter.year, month: filter.month, from: filter.from, to: filter.to } });
@@ -189,7 +230,14 @@ const loadChart = async () => {
     }
 };
 
-const applyDisplayFilter = () => {
+const applyDisplayFilter = async () => {
+    const label = periodLabels[filter.mode] || 'Periode Terpilih';
+    const rangeDetail = filter.mode === 'range'
+        ? `${filter.from} s/d ${filter.to}`
+        : (filter.mode === 'month' ? `Bulan ${filter.selectedMonth}` : label);
+    loadingAlertMessage.value = `Memuat data Dashboard Utama untuk ${rangeDetail}...`;
+    navigating.value = true;
+    await nextTick();
     const params = new URLSearchParams({ display_mode: filter.mode });
     if (filter.mode === 'range') { params.set('from', filter.from); params.set('to', filter.to); }
     if (filter.mode === 'month') params.set('selected_month', filter.selectedMonth);
@@ -226,7 +274,9 @@ onBeforeUnmount(() => window.clearInterval(refreshTimer));
     <div class="space-y-6">
         <section class="overflow-hidden rounded-3xl bg-gradient-to-r from-teal-600 to-emerald-500 p-6 text-white shadow-xl md:p-8"><div class="max-w-3xl"><span class="rounded-full bg-white/15 px-3 py-1 text-[10px] font-bold uppercase tracking-wider">Dashboard Eksekutif</span><h1 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Monitor Kinerja Rumah Sakit</h1><p class="mt-2 text-sm text-white/80">Pantau pelayanan, tren pasien, Satu Sehat, Mobile JKN, pendapatan, mutu UPP, inovasi, dan target operasional dalam satu tampilan.</p><div class="mt-5 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-2 text-xs"><span class="h-2 w-2 rounded-full" :class="state.connected ? 'bg-lime-300' : 'bg-rose-300'"></span>{{ state.connected ? 'SIMRS terhubung' : 'Sumber SIMRS tidak tersedia' }}</div></div></section>
 
-        <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-col gap-4 xl:flex-row xl:items-end"><div class="min-w-52"><p class="text-[10px] font-bold uppercase tracking-wider text-teal-600">Periode Data</p><strong class="text-sm text-slate-800">Atur cakupan dashboard</strong><span class="mt-0.5 block text-[11px] text-slate-400">{{ filter.from }} s/d {{ filter.to }}</span></div><div class="flex flex-1 flex-wrap gap-2"><button v-for="option in [['today','Hari Ini'],['week','Mingguan (Per Hari)'],['month','Bulan (Minggu 1-4)'],['range','Rentang'],['months_3','3 Bulan'],['months_6','6 Bulan'],['months_9','9 Bulan']]" :key="option[0]" type="button" class="rounded-xl border px-3 py-2 text-xs font-semibold transition" :class="filter.mode === option[0] ? 'border-teal-500 bg-teal-50 text-teal-700 shadow-xs' : 'border-slate-200 text-slate-500 hover:border-teal-300 hover:bg-slate-50'" @click="selectDisplayMode(option[0])">{{ option[1] }}</button></div><div v-if="filter.mode === 'range'" class="flex gap-2"><input v-model="filter.from" type="date" class="rounded-xl border border-slate-200 px-3 py-2 text-xs"><input v-model="filter.to" type="date" class="rounded-xl border border-slate-200 px-3 py-2 text-xs"></div><input v-if="filter.mode === 'month'" v-model="filter.selectedMonth" type="month" class="rounded-xl border border-slate-200 px-3 py-2 text-xs"><button v-if="['range','month'].includes(filter.mode)" type="button" class="rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-teal-700" @click="applyDisplayFilter">Terapkan</button></div></section>
+        <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-col gap-4 xl:flex-row xl:items-end"><div class="min-w-52"><p class="text-[10px] font-bold uppercase tracking-wider text-teal-600">Periode Data</p><strong class="text-sm text-slate-800">Atur cakupan dashboard</strong><span class="mt-0.5 block text-[11px] text-slate-400">{{ filter.from }} s/d {{ filter.to }}</span></div><div class="flex flex-1 flex-wrap gap-2"><button v-for="option in [['today','Hari Ini'],['week','Mingguan (Per Hari)'],['month','Bulan (Minggu 1-4)'],['range','Rentang'],['months_3','3 Bulan'],['months_6','6 Bulan'],['months_9','9 Bulan']]" :key="option[0]" type="button" class="rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50" :class="filter.mode === option[0] ? 'border-teal-500 bg-teal-50 text-teal-700 shadow-xs' : 'border-slate-200 text-slate-500 hover:border-teal-300 hover:bg-slate-50'" :disabled="isBusyLoading" @click="selectDisplayMode(option[0])">{{ option[1] }}</button></div><div v-if="filter.mode === 'range'" class="flex gap-2"><input v-model="filter.from" type="date" class="rounded-xl border border-slate-200 px-3 py-2 text-xs"><input v-model="filter.to" type="date" class="rounded-xl border border-slate-200 px-3 py-2 text-xs"></div><input v-if="filter.mode === 'month'" v-model="filter.selectedMonth" type="month" class="rounded-xl border border-slate-200 px-3 py-2 text-xs"><button v-if="['range','month'].includes(filter.mode)" type="button" class="rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-teal-700 disabled:opacity-50" :disabled="isBusyLoading" @click="applyDisplayFilter">{{ navigating ? 'Memuat...' : 'Terapkan' }}</button></div></section>
+
+        <LoadingAlertBanner :visible="isBusyLoading" title="Memuat Data Dashboard Utama" :message="loadingAlertMessage" tone="teal" />
 
         <div v-if="error" class="flex items-center justify-between rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"><span>{{ error }}</span><button class="inline-flex items-center gap-2 font-bold" @click="loadChart"><ArrowPathIcon class="h-4 w-4" />Coba Lagi</button></div>
 
@@ -246,15 +296,15 @@ onBeforeUnmount(() => window.clearInterval(refreshTimer));
                         <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-bold transition" :class="bucketGrouping === 'weeks' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-500'" @click="bucketGrouping = 'weeks'">Minggu 1-4</button>
                         <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-bold transition" :class="bucketGrouping === 'days' ? 'bg-white text-teal-700 shadow-xs' : 'text-slate-500'" @click="bucketGrouping = 'days'">Per Hari</button>
                     </div>
-                    <select v-model="filter.period" class="rounded-xl border border-slate-200 px-3 py-2 text-xs">
+                    <select v-model="filter.period" class="rounded-xl border border-slate-200 px-3 py-2 text-xs" @change="loadChart">
                         <option value="daily">Harian (Per Tanggal)</option>
                         <option value="weekly">Mingguan (Per Hari)</option>
                         <option value="monthly_weeks">Bulanan (Minggu 1-4)</option>
                         <option value="monthly">Bulanan (12 Bulan)</option>
                         <option value="yearly">Tahunan</option>
                     </select>
-                    <select v-model.number="filter.year" class="rounded-xl border border-slate-200 px-3 py-2 text-xs"><option v-for="year in 6" :key="year" :value="new Date().getFullYear() - 5 + year">{{ new Date().getFullYear() - 5 + year }}</option></select>
-                    <select v-model.number="filter.month" class="rounded-xl border border-slate-200 px-3 py-2 text-xs"><option v-for="month in 12" :key="month" :value="month">Bulan {{ month }}</option></select>
+                    <select v-model.number="filter.year" class="rounded-xl border border-slate-200 px-3 py-2 text-xs" @change="loadChart"><option v-for="year in 6" :key="year" :value="new Date().getFullYear() - 5 + year">{{ new Date().getFullYear() - 5 + year }}</option></select>
+                    <select v-model.number="filter.month" class="rounded-xl border border-slate-200 px-3 py-2 text-xs" @change="loadChart"><option v-for="month in 12" :key="month" :value="month">Bulan {{ month }}</option></select>
                     <button class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-50" :disabled="loading" @click="loadChart"><ArrowPathIcon class="h-4 w-4" :class="loading ? 'animate-spin' : ''" />Perbarui</button>
                 </div>
             </div>
@@ -266,10 +316,22 @@ onBeforeUnmount(() => window.clearInterval(refreshTimer));
         <SatusehatSummaryPanel
             v-if="satusehatPanel"
             :satusehat="satusehatPanel"
+            :series="displaySeries"
+            :raw-series="rawSeries"
+            :from="satusehatFrom"
+            :to="satusehatTo"
+            :display-mode="filter.mode"
+            :data-endpoint="endpoints.data"
             :trend-categories="trendCategories"
             :sent-series="satusehatSentSeries"
             :total-series="satusehatTotalSeries"
             :percentage-series="satusehatPercentageSeries"
+            :basic-series="satusehatBasicSeries"
+            :supporting-series="satusehatSupportingSeries"
+            :all-series="satusehatAllSeries"
+            :condition-sent-series="satusehatConditionSentSeries"
+            :condition-percentage-series="satusehatConditionPercentageSeries"
+            :overall-score-series="satusehatOverallScoreSeries"
             :loading="loading"
         />
 

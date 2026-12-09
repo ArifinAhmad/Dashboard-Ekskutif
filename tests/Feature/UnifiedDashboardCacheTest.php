@@ -121,7 +121,7 @@ class UnifiedDashboardCacheTest extends TestCase
     {
         $this->mock(DashboardService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('get')->once()->andReturn(['dailyRevenue' => collect()]);
-            $mock->shouldReceive('statistics')->times(4)->andReturn(['series' => collect(), 'summary' => []]);
+            $mock->shouldReceive('statistics')->times(6)->andReturn(['series' => collect(), 'summary' => []]);
         });
         $this->mock(ReportManager::class, function (MockInterface $mock): void {
             $mock->shouldReceive('get')->times(4)->andReturn(['summary' => [], 'sections' => []]);

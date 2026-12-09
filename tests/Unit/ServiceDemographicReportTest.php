@@ -14,28 +14,28 @@ class ServiceDemographicReportTest extends TestCase
     public function test_outpatient_demographics_use_unique_visits_event_age_and_non_cancelled_outpatient_scope(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
-                if (str_contains($query, 'Kelompok Umur') || str_contains($query, 'TIMESTAMPDIFF')) {
+            $mock->shouldReceive('select')->times(9)->andReturnUsing(function (string $query): Collection {
+                if (str_contains($query, 'stts_group')) {
+                    return collect([(object) [
+                        'tgl' => '2026-11-01', 'tgl_label' => '01-11-2026', 'stts_group' => 'Terlayani',
+                        'poli' => 'Umum', 'dokter' => 'dr. A', 'cara_bayar' => 'BPJS',
+                        'baru' => 1, 'lama' => 1, 'total' => 22,
+                    ]]);
+                }
+                if (str_contains($query, 'age_group')) {
                     $this->assertStringContainsString("r.status_lanjut='Ralan'", $query);
                     $this->assertStringContainsString("r.stts<>'Batal'", $query);
-                    $this->assertStringContainsString('COUNT(*) total', $query);
+                    $this->assertStringContainsString('COUNT(*) AS total', $query);
                     $this->assertStringContainsString('r.tgl_registrasi', $query);
-                }
-                if (str_contains($query, "status_poli = 'Baru'")) {
-                    return collect([(object) ['poli' => 'Umum', 'baru' => 1, 'lama' => 1, 'total' => 2]]);
-                }
-                if (str_contains($query, "p.jk = 'L'")) {
-                    return collect([(object) ['poli' => 'Umum', 'laki_laki' => 1, 'perempuan' => 1, 'total' => 2]]);
-                }
-
-                if (str_contains($query, 'LEFT JOIN kabupaten')) {
+                    $this->assertStringContainsString('r.no_rawat >= ?', $query);
+                    $this->assertStringContainsString('LEFT JOIN kabupaten', $query);
                     $this->assertStringNotContainsString('LIMIT 15', $query);
 
                     return collect([
-                        (object) ['label' => 'Mataram', 'total' => 5],
-                        (object) ['label' => 'Kota Mataram', 'total' => 7],
-                        (object) ['label' => 'lotim', 'total' => 4],
-                        (object) ['label' => 'Lombok Timur', 'total' => 6],
+                        (object) ['poli' => 'Umum', 'jk' => 'L', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Mataram', 'total' => 5],
+                        (object) ['poli' => 'Umum', 'jk' => 'P', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Kota Mataram', 'total' => 7],
+                        (object) ['poli' => 'Umum', 'jk' => 'L', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'lotim', 'total' => 4],
+                        (object) ['poli' => 'Umum', 'jk' => 'P', 'age_group' => '18-59 Tahun', 'education' => 'S1', 'occupation' => 'Pegawai', 'kabupaten' => 'Lombok Timur', 'total' => 6],
                     ]);
                 }
 

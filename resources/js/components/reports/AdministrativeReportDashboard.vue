@@ -1,6 +1,7 @@
 <script setup>
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, defineAsyncComponent, nextTick, ref } from 'vue';
 import { ArrowDownTrayIcon, ArrowPathIcon, BanknotesIcon, BarsArrowDownIcon, BarsArrowUpIcon, BuildingOffice2Icon, CalendarDaysIcon, ChartBarIcon, ChevronLeftIcon, ChevronRightIcon, CreditCardIcon, DocumentChartBarIcon, MagnifyingGlassIcon, UserGroupIcon } from '@heroicons/vue/24/outline';
+import LoadingAlertBanner from '../shared/LoadingAlertBanner.vue';
 
 const VueApexCharts = defineAsyncComponent(() => import('vue3-apexcharts'));
 
@@ -207,8 +208,9 @@ const barOptions = computed(() => ({
 
 const sharePercentage = (value) => revenueTotal.value > 0 ? ((Number(value || 0) / revenueTotal.value) * 100).toFixed(1).replace('.', ',') : '0,0';
 
-const applyFilter = (refresh = false) => {
+const applyFilter = async (refresh = false) => {
     loading.value = true;
+    await nextTick();
     const params = new URLSearchParams({ from: fromDate.value, to: toDate.value });
     if (refresh) params.set('refresh', '1');
     window.location.assign(`${props.routes.show}?${params}`);
@@ -262,10 +264,10 @@ const applyMonthPreset = (months) => {
 
         <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div class="mb-3 flex flex-wrap gap-2">
-                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyDayPreset(1)">Hari Ini</button>
-                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyDayPreset(7)">Mingguan (7 Hari)</button>
-                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyCurrentMonthPreset">Bulan Ini (Minggu 1-4)</button>
-                <button v-for="months in [3,6,9]" :key="months" type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50" :disabled="loading" @click="applyDayPreset(1)">Hari Ini</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50" :disabled="loading" @click="applyDayPreset(7)">Mingguan (7 Hari)</button>
+                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50" :disabled="loading" @click="applyCurrentMonthPreset">Bulan Ini (Minggu 1-4)</button>
+                <button v-for="months in [3,6,9]" :key="months" type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700 disabled:opacity-50" :disabled="loading" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
             </div>
             <div class="flex flex-col gap-4 lg:flex-row lg:items-end">
                 <div class="min-w-48">
@@ -274,11 +276,18 @@ const applyMonthPreset = (months) => {
                 </div>
                 <label class="grid flex-1 gap-1 text-[10px] font-bold text-slate-500">Dari<input v-model="fromDate" type="date" class="h-11 rounded-xl border border-slate-200 px-3"></label>
                 <label class="grid flex-1 gap-1 text-[10px] font-bold text-slate-500">Sampai<input v-model="toDate" type="date" class="h-11 rounded-xl border border-slate-200 px-3"></label>
-                <button class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 text-xs font-bold text-white" @click="applyFilter(false)"><CalendarDaysIcon class="h-4 w-4" />Tampilkan</button>
-                <button class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white" @click="applyFilter(true)"><ArrowPathIcon class="h-4 w-4" />Perbarui</button>
+                <button class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 text-xs font-bold text-white disabled:opacity-60" :disabled="loading" @click="applyFilter(false)"><CalendarDaysIcon class="h-4 w-4" />{{ loading ? 'Memuat...' : 'Tampilkan' }}</button>
+                <button class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white disabled:opacity-60" :disabled="loading" @click="applyFilter(true)"><ArrowPathIcon class="h-4 w-4" :class="loading ? 'animate-spin' : ''" />Perbarui</button>
                 <a v-if="routes.excel" :href="`${routes.excel}?from=${fromDate}&to=${toDate}`" class="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-xs font-bold text-slate-600"><ArrowDownTrayIcon class="h-4 w-4" />Excel</a>
             </div>
         </section>
+
+        <LoadingAlertBanner
+            :visible="loading"
+            :title="`Memuat Data ${title}`"
+            :message="`Sedang mengambil data ${moduleLabel} periode ${fromDate} s/d ${toDate}...`"
+            tone="teal"
+        />
 
         <div v-if="!connected" class="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-700">Sumber data belum tersedia. Laporan tidak menjalankan query.</div>
 

@@ -10,6 +10,7 @@ use App\Services\IncrementalCacheService;
 use App\Services\ReportExcelService;
 use App\Services\Simrs\ReadOnlySimrs;
 use App\Services\Simrs\ReportManager;
+use App\Services\Simrs\SimrsCache;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -18,7 +19,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
-    public function show(ReportFilterRequest $request, string $module, string $report, ReadOnlySimrs $simrs, ReportManager $reports, AuditService $audit): Response
+    public function show(ReportFilterRequest $request, string $module, string $report, ReadOnlySimrs $simrs, ReportManager $reports, AuditService $audit): Response|JsonResponse
     {
         [$moduleConfig, $reportConfig] = $this->configuration($module, $report);
         abort_unless($request->user()->hasPermission($moduleConfig['permission']), 403);
@@ -63,8 +64,10 @@ class ReportController extends Controller
                 $dashboardCache->forget('report_payload', $payloadKey);
             }
 
-            $freshTtl = (int) config('simrs.cache_ttl', 600);
-            $staleTtl = max($freshTtl, (int) config('simrs.cache_stale_ttl', 3600));
+            $freshTtl = $from->diffInDays($to) >= 60
+                ? max(1800, (int) config('simrs.cache_ttl', 600))
+                : (int) config('simrs.cache_ttl', 600);
+            $staleTtl = max($freshTtl * 4, (int) config('simrs.cache_stale_ttl', 3600));
             $buildVuePayload = function () use ($administrativeReport, $connected, $from, $module, $moduleConfig, $previousResult, $report, $reportConfig, $request, $result, $summaryCardReport, $supportReport, $to): array {
                 return [
                     'service' => $summaryCardReport ? $this->serviceReportPayload($request, $module, $report, $reportConfig, $from, $to, $connected, $result, $previousResult) : null,
@@ -73,17 +76,31 @@ class ReportController extends Controller
                 ];
             };
 
+            $payloadHit = false;
+            $payloadStale = false;
             if ($connected && $implemented) {
-                [$compiled] = $dashboardCache->rememberSwr('report_payload', $payloadKey, $freshTtl, $staleTtl, $buildVuePayload);
+                [$compiled, $payloadHit, $payloadStale] = $dashboardCache->rememberSwr('report_payload', $payloadKey, $freshTtl, $staleTtl, $buildVuePayload);
             } else {
                 $compiled = $buildVuePayload();
             }
 
             $serviceReportInitialState = $compiled['service'];
+            if (is_array($serviceReportInitialState)) {
+                $serviceReportInitialState['cache'] = [
+                    'store' => app(SimrsCache::class)->activeStoreName(),
+                    'hit' => (bool) ($payloadHit || ($result['_cache']['hit'] ?? false)),
+                    'stale' => (bool) ($payloadStale || ($result['_cache']['stale'] ?? false)),
+                ];
+            }
             $administrativeReportInitialState = $compiled['administrative'];
             $supportReportInitialState = $compiled['support'];
         }
         $audit->record($request, 'report.view', $module, compact('report', 'from', 'to', 'implemented'));
+
+        if ($summaryCardReport && $request->wantsJson() && is_array($serviceReportInitialState)) {
+            return response()->json($serviceReportInitialState)
+                ->header('Cache-Control', 'private, no-store, max-age=0');
+        }
 
         return response()->view('reports.show', compact('module', 'report', 'moduleConfig', 'reportConfig', 'from', 'to', 'connected', 'implemented', 'result', 'previousResult', 'serviceReportInitialState', 'administrativeReportInitialState', 'supportReportInitialState'))
             ->header('Cache-Control', 'private, no-store, max-age=0')

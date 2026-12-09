@@ -244,7 +244,7 @@ class DashboardService
         [$from, $to, $bucketFormat, $labels, $groupByMonthWeek] = $this->statisticsRange($asOf, $period, $selectedYear, $selectedMonth, $rangeFrom, $rangeTo);
         $igdCode = config('simrs.igd_code');
         $rev = $this->dashboardRevision();
-        $cacheKey = "simrs:dashboard:statistics:v8:rev-{$rev}:{$period}:t".(int) $includeTaskIds.":{$from->toDateString()}:{$to->toDateString()}:{$asOf->toDateString()}:igd-{$igdCode}";
+        $cacheKey = "simrs:dashboard:statistics:v9:rev-{$rev}:{$period}:t".(int) $includeTaskIds.":{$from->toDateString()}:{$to->toDateString()}:{$asOf->toDateString()}:igd-{$igdCode}";
         $freshTtl = (int) config('simrs.cache_ttl', 600);
         $staleTtl = max($freshTtl, (int) config('simrs.cache_stale_ttl', 3600));
 
@@ -353,16 +353,33 @@ class DashboardService
 
             if ($includeTaskIds) {
                 try {
+                    $taskNoRawatFrom = $from->subDays(30)->format('Y/m/d').'/';
+                    $taskNoRawatTo = $to->addDays(31)->format('Y/m/d').'/';
+                    $taskMjknFrom = $from->subDays(30)->toDateString();
+                    $taskMjknTo = $to->addDays(31)->toDateString();
                     $mjknTaskRows = $this->simrs->select("SELECT CAST(t.taskid AS CHAR) AS task_id,
-                            COUNT(DISTINCT t.no_rawat) AS total,
-                            COUNT(DISTINCT CASE WHEN m.no_rawat IS NOT NULL THEN t.no_rawat END) AS mjkn,
-                            COUNT(DISTINCT CASE WHEN m.no_rawat IS NULL THEN t.no_rawat END) AS non_mjkn
+                            COUNT(*) AS total,
+                            SUM(CASE WHEN m.no_rawat IS NOT NULL THEN 1 ELSE 0 END) AS mjkn,
+                            SUM(CASE WHEN m.no_rawat IS NULL THEN 1 ELSE 0 END) AS non_mjkn
                         FROM reg_periksa r
-                        INNER JOIN referensi_mobilejkn_bpjs_taskid t ON t.no_rawat = r.no_rawat
-                        LEFT JOIN referensi_mobilejkn_bpjs m ON m.no_rawat = r.no_rawat
-                        WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ? AND r.kd_poli <> ? AND r.stts <> 'Batal'
+                        INNER JOIN referensi_mobilejkn_bpjs_taskid t
+                            ON t.no_rawat = r.no_rawat AND t.no_rawat >= ? AND t.no_rawat < ?
+                        LEFT JOIN (
+                            SELECT DISTINCT no_rawat
+                            FROM referensi_mobilejkn_bpjs
+                            WHERE tanggalperiksa >= ? AND tanggalperiksa < ?
+                              AND no_rawat IS NOT NULL AND no_rawat <> ''
+                        ) m ON m.no_rawat = r.no_rawat
+                        WHERE r.no_rawat >= ? AND r.no_rawat < ?
+                          AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ?
+                          AND r.kd_poli <> ? AND r.stts <> 'Batal'
                         GROUP BY t.taskid
-                        ORDER BY CAST(t.taskid AS UNSIGNED)", [$from->toDateString(), $to->toDateString(), $igdCode]);
+                        ORDER BY CAST(t.taskid AS UNSIGNED)", [
+                        $taskNoRawatFrom, $taskNoRawatTo,
+                        $taskMjknFrom, $taskMjknTo,
+                        $taskNoRawatFrom, $taskNoRawatTo,
+                        $from->toDateString(), $to->toDateString(), $igdCode,
+                    ]);
                 } catch (\Throwable) {
                     $mjknTaskRows = collect();
                 }
@@ -403,6 +420,20 @@ class DashboardService
                 return 'W'.min(5, max(1, (int) ceil($day / 7)));
             };
 
+            $satusehatCategoryRows = $this->satusehatCategoryRows($from, $to, $bucketFormat);
+            $satusehatCategoryByBucket = $satusehatCategoryRows
+                ->groupBy(fn ($row) => $bucketResolver((string) ($row->bucket ?? '')))
+                ->map(function ($items): object {
+                    $conditionItems = $items->where('category', 'condition');
+                    $supportingItems = $items->reject(fn ($row) => in_array((string) ($row->category ?? ''), ['encounter', 'condition'], true));
+
+                    return (object) [
+                        'condition_sent' => (int) $conditionItems->sum('sent'),
+                        'condition_visits' => (int) $conditionItems->sum('visits'),
+                        'supporting_sent' => (int) $supportingItems->sum('sent'),
+                    ];
+                });
+
             $mjknRows = collect($mjknRows);
             $satusehatRows = collect($satusehatRows);
             $satusehatByBucket = $satusehatRows->groupBy(fn ($row) => $bucketResolver((string) ($row->bucket ?? '')))->map(function ($items): object {
@@ -434,19 +465,41 @@ class DashboardService
                 ->map(fn ($items) => (object) [
                     'ranap' => (int) $items->sum('ranap'),
                 ]);
-            $series = collect($labels)->map(fn (array $label) => [
-                'bucket' => $label['bucket'],
-                'label' => $label['label'],
-                'ralan' => (int) ($registrationByBucket->get($label['bucket'])->ralan ?? 0),
-                'ranap' => (int) ($inpatientByBucket->get($label['bucket'])->ranap ?? 0),
-                'igd' => (int) ($registrationByBucket->get($label['bucket'])->igd ?? 0),
-                'mjkn_booking' => (int) ($mjknByBucket->get($label['bucket'])->booking ?? 0),
-                'mjkn_checkin' => (int) ($mjknByBucket->get($label['bucket'])->checkin ?? 0),
-                'mjkn_batal' => (int) ($mjknByBucket->get($label['bucket'])->batal ?? 0),
-                'satusehat_sent' => (int) ($satusehatByBucket->get($label['bucket'])->sent ?? 0),
-                'satusehat_total' => (int) ($satusehatByBucket->get($label['bucket'])->total ?? 0),
-                'satusehat_percentage' => (float) ($satusehatByBucket->get($label['bucket'])->percentage ?? 0.0),
-            ])->values();
+            $series = collect($labels)->map(function (array $label) use ($inpatientByBucket, $mjknByBucket, $registrationByBucket, $satusehatByBucket, $satusehatCategoryByBucket): array {
+                $ssBucket = $satusehatByBucket->get($label['bucket']);
+                $ssCatBucket = $satusehatCategoryByBucket->get($label['bucket']);
+                $ssTotal = (int) ($ssBucket->total ?? 0);
+                $ssEncounterSent = (int) ($ssBucket->sent ?? 0);
+                $ssEncounterPct = (float) ($ssBucket->percentage ?? 0.0);
+                $ssConditionSent = (int) ($ssCatBucket->condition_sent ?? 0);
+                $ssConditionVisits = min($ssTotal, (int) ($ssCatBucket->condition_visits ?? 0));
+                $ssConditionPct = $ssTotal > 0 ? round(($ssConditionVisits / $ssTotal) * 100, 1) : 0.0;
+                $ssSupportingSent = (int) ($ssCatBucket->supporting_sent ?? 0);
+                $ssBasicSent = $ssEncounterSent + $ssConditionSent;
+                $ssAllSent = $ssBasicSent + $ssSupportingSent;
+                $ssOverallScore = $ssTotal > 0 ? round(($ssEncounterPct + $ssConditionPct) / 2, 1) : 0.0;
+
+                return [
+                    'bucket' => $label['bucket'],
+                    'label' => $label['label'],
+                    'ralan' => (int) ($registrationByBucket->get($label['bucket'])->ralan ?? 0),
+                    'ranap' => (int) ($inpatientByBucket->get($label['bucket'])->ranap ?? 0),
+                    'igd' => (int) ($registrationByBucket->get($label['bucket'])->igd ?? 0),
+                    'mjkn_booking' => (int) ($mjknByBucket->get($label['bucket'])->booking ?? 0),
+                    'mjkn_checkin' => (int) ($mjknByBucket->get($label['bucket'])->checkin ?? 0),
+                    'mjkn_batal' => (int) ($mjknByBucket->get($label['bucket'])->batal ?? 0),
+                    'satusehat_sent' => $ssEncounterSent,
+                    'satusehat_total' => $ssTotal,
+                    'satusehat_percentage' => $ssEncounterPct,
+                    'satusehat_condition_sent' => $ssConditionSent,
+                    'satusehat_condition_visits' => $ssConditionVisits,
+                    'satusehat_condition_percentage' => $ssConditionPct,
+                    'satusehat_basic_sent' => $ssBasicSent,
+                    'satusehat_supporting_sent' => $ssSupportingSent,
+                    'satusehat_all_sent' => $ssAllSent,
+                    'satusehat_overall_score' => $ssOverallScore,
+                ];
+            })->values();
 
             $satusehatTotalVisits = (int) $satusehatRows->sum('total_kunjungan');
             $satusehatTotalSent = (int) $satusehatRows->sum('terkirim');
@@ -489,14 +542,16 @@ class DashboardService
                 ->sortByDesc('sent')
                 ->values();
 
-            $satusehatCategoryRows = $this->satusehatCategoryRows($from, $to);
-            [$satusehatCategories, $satusehatGroups, $satusehatTotalAllResources, $satusehatActiveCategoriesCount] = $this->buildSatusehatCategories(
+            [$satusehatCategories, $satusehatGroups, $satusehatTotalAllResources, $satusehatActiveCategoriesCount, $satusehatCompliance] = $this->buildSatusehatCategories(
                 $satusehatCategoryRows,
                 $satusehatTotalSent,
                 $satusehatTotalVisits,
             );
 
             $satusehatPanel = [
+                'orgCode' => (string) config('simrs.satusehat_org_code', '1000266238'),
+                'facilityName' => (string) config('simrs.satusehat_facility_name', 'RS Mutiara Sukma'),
+                'dashboardUrl' => (string) config('simrs.satusehat_dashboard_url', 'https://satusehat.kemkes.go.id/data/dashboard/7afbe4cf-32df-4738-a833-2ab378271300'),
                 'totalSent' => $satusehatTotalSent,
                 'totalVisits' => $satusehatTotalVisits,
                 'unsent' => $satusehatUnsent,
@@ -507,6 +562,7 @@ class DashboardService
                 'byInstalasi' => $satusehatByInstalasi->all(),
                 'categories' => $satusehatCategories,
                 'byGroup' => $satusehatGroups,
+                'compliance' => $satusehatCompliance,
                 'totalAllResourcesSent' => $satusehatTotalAllResources,
                 'activeCategoriesCount' => $satusehatActiveCategoriesCount,
                 'totalCategoriesCount' => count($satusehatCategories),
@@ -615,6 +671,10 @@ class DashboardService
                     'satusehat_percentage' => $satusehatPercentage,
                     'satusehat_all_resources_total' => $satusehatTotalAllResources,
                     'satusehat_active_categories_count' => $satusehatActiveCategoriesCount,
+                    'satusehat_condition_sent_total' => (int) ($satusehatCompliance['basic']['conditionSent'] ?? 0),
+                    'satusehat_supporting_sent_total' => (int) ($satusehatCompliance['supporting']['totalSent'] ?? 0),
+                    'satusehat_overall_score' => (float) ($satusehatCompliance['basic']['averagePercentage'] ?? 0.0),
+                    'satusehat_kemenkes_category' => (int) ($satusehatCompliance['categoryNumber'] ?? 5),
                 ],
             ];
         });
@@ -754,7 +814,7 @@ class DashboardService
         SQL, [...$dates, ...$dates, ...$dates, ...$dates]);
     }
 
-    private function satusehatCategoryRows(CarbonImmutable $from, CarbonImmutable $to): Collection
+    private function satusehatCategoryRows(CarbonImmutable $from, CarbonImmutable $to, string $bucketFormat = '%Y-%m-%d'): Collection
     {
         $prefixFrom = $from->subDay()->format('Y/m/d').'/';
         $prefixTo = $to->addDay()->format('Y/m/d').'/';
@@ -763,54 +823,54 @@ class DashboardService
 
         $sql = <<<'SQL'
             WITH v AS (
-                SELECT r.no_rawat
+                SELECT r.no_rawat, DATE_FORMAT(r.tgl_registrasi, ?) AS bucket
                 FROM reg_periksa r
                 WHERE r.no_rawat >= ? AND r.no_rawat < ?
                   AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ?
                   AND r.stts <> 'Batal'
             )
-            SELECT 'condition' AS category, COUNT(*) AS sent, COUNT(DISTINCT s.no_rawat) AS visits FROM v INNER JOIN satu_sehat_condition s ON s.no_rawat = v.no_rawat WHERE s.id_condition IS NOT NULL AND s.id_condition <> ''
-            UNION ALL SELECT 'procedure', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_procedure s ON s.no_rawat = v.no_rawat WHERE s.id_procedure IS NOT NULL AND s.id_procedure <> ''
-            UNION ALL SELECT 'clinical_impression', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_clinicalimpression s ON s.no_rawat = v.no_rawat WHERE s.id_clinicalimpression IS NOT NULL AND s.id_clinicalimpression <> ''
-            UNION ALL SELECT 'careplan', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_careplan s ON s.no_rawat = v.no_rawat WHERE s.id_careplan IS NOT NULL AND s.id_careplan <> ''
-            UNION ALL SELECT 'obs_ttv_respirasi', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvrespirasi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_spo2', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvspo2 s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_kesadaran', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvkesadaran s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_nadi', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvnadi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_suhu', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvsuhu s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_gcs', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvgcs s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_tensi', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvtensi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_tb', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvtb s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_bb', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvbb s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'obs_ttv_lp', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvlp s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'medication_request', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationrequest s ON s.no_resep = ro.no_resep WHERE s.id_medicationrequest IS NOT NULL AND s.id_medicationrequest <> ''
-            UNION ALL SELECT 'medication_request_racikan', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationrequest_racikan s ON s.no_resep = ro.no_resep WHERE s.id_medicationrequest IS NOT NULL AND s.id_medicationrequest <> ''
-            UNION ALL SELECT 'medication_statement', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationstatement s ON s.no_resep = ro.no_resep WHERE s.id_medicationstatement IS NOT NULL AND s.id_medicationstatement <> ''
-            UNION ALL SELECT 'medication_statement_racikan', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationstatement_racikan s ON s.no_resep = ro.no_resep WHERE s.id_medicationstatement IS NOT NULL AND s.id_medicationstatement <> ''
-            UNION ALL SELECT 'medication_dispense', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_medicationdispense s ON s.no_rawat = v.no_rawat WHERE s.id_medicationdispanse IS NOT NULL AND s.id_medicationdispanse <> ''
-            UNION ALL SELECT 'questionnaire_response', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_questionnaireresponse s ON s.no_rawat = v.no_rawat WHERE s.id_questionnaireresponse IS NOT NULL AND s.id_questionnaireresponse <> ''
-            UNION ALL SELECT 'questionnaire_farmasi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_questionresponse_telaah_farmasi s ON s.no_resep = ro.no_resep WHERE s.id_questionresponse IS NOT NULL AND s.id_questionresponse <> ''
-            UNION ALL SELECT 'servicerequest_lab', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_servicerequest_lab s ON s.noorder = p.noorder WHERE s.id_servicerequest IS NOT NULL AND s.id_servicerequest <> ''
-            UNION ALL SELECT 'servicerequest_radiologi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_servicerequest_radiologi s ON s.noorder = p.noorder WHERE s.id_servicerequest IS NOT NULL AND s.id_servicerequest <> ''
-            UNION ALL SELECT 'specimen_lab', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_specimen_lab s ON s.noorder = p.noorder WHERE s.id_specimen IS NOT NULL AND s.id_specimen <> ''
-            UNION ALL SELECT 'specimen_radiologi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_specimen_radiologi s ON s.noorder = p.noorder WHERE s.id_specimen IS NOT NULL AND s.id_specimen <> ''
-            UNION ALL SELECT 'observation_lab', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_observation_lab s ON s.noorder = p.noorder WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'observation_radiologi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_observation_radiologi s ON s.noorder = p.noorder WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
-            UNION ALL SELECT 'diagnosticreport_lab', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_diagnosticreport_lab s ON s.noorder = p.noorder WHERE s.id_diagnosticreport IS NOT NULL AND s.id_diagnosticreport <> ''
-            UNION ALL SELECT 'diagnosticreport_radiologi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_diagnosticreport_radiologi s ON s.noorder = p.noorder WHERE s.id_diagnosticreport IS NOT NULL AND s.id_diagnosticreport <> ''
-            UNION ALL SELECT 'diet', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_diet s ON s.no_rawat = v.no_rawat WHERE s.id_diet IS NOT NULL AND s.id_diet <> ''
-            UNION ALL SELECT 'allergy', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_allergy_intolerance s ON s.no_rawat = v.no_rawat WHERE s.id_allergy_intolerance IS NOT NULL AND s.id_allergy_intolerance <> ''
-            UNION ALL SELECT 'immunization', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_immunization s ON s.no_rawat = v.no_rawat WHERE s.id_immunization IS NOT NULL AND s.id_immunization <> ''
+            SELECT 'condition' AS category, v.bucket, COUNT(*) AS sent, COUNT(DISTINCT s.no_rawat) AS visits FROM v INNER JOIN satu_sehat_condition s ON s.no_rawat = v.no_rawat WHERE s.id_condition IS NOT NULL AND s.id_condition <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'procedure', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_procedure s ON s.no_rawat = v.no_rawat WHERE s.id_procedure IS NOT NULL AND s.id_procedure <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'clinical_impression', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_clinicalimpression s ON s.no_rawat = v.no_rawat WHERE s.id_clinicalimpression IS NOT NULL AND s.id_clinicalimpression <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'careplan', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_careplan s ON s.no_rawat = v.no_rawat WHERE s.id_careplan IS NOT NULL AND s.id_careplan <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_respirasi', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvrespirasi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_spo2', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvspo2 s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_kesadaran', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvkesadaran s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_nadi', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvnadi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_suhu', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvsuhu s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_gcs', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvgcs s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_tensi', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvtensi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_tb', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvtb s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_bb', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvbb s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'obs_ttv_lp', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvlp s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'medication_request', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationrequest s ON s.no_resep = ro.no_resep WHERE s.id_medicationrequest IS NOT NULL AND s.id_medicationrequest <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'medication_request_racikan', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationrequest_racikan s ON s.no_resep = ro.no_resep WHERE s.id_medicationrequest IS NOT NULL AND s.id_medicationrequest <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'medication_statement', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationstatement s ON s.no_resep = ro.no_resep WHERE s.id_medicationstatement IS NOT NULL AND s.id_medicationstatement <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'medication_statement_racikan', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationstatement_racikan s ON s.no_resep = ro.no_resep WHERE s.id_medicationstatement IS NOT NULL AND s.id_medicationstatement <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'medication_dispense', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_medicationdispense s ON s.no_rawat = v.no_rawat WHERE s.id_medicationdispanse IS NOT NULL AND s.id_medicationdispanse <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'questionnaire_response', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_questionnaireresponse s ON s.no_rawat = v.no_rawat WHERE s.id_questionnaireresponse IS NOT NULL AND s.id_questionnaireresponse <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'questionnaire_farmasi', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_questionresponse_telaah_farmasi s ON s.no_resep = ro.no_resep WHERE s.id_questionresponse IS NOT NULL AND s.id_questionresponse <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'servicerequest_lab', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_servicerequest_lab s ON s.noorder = p.noorder WHERE s.id_servicerequest IS NOT NULL AND s.id_servicerequest <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'servicerequest_radiologi', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_servicerequest_radiologi s ON s.noorder = p.noorder WHERE s.id_servicerequest IS NOT NULL AND s.id_servicerequest <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'specimen_lab', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_specimen_lab s ON s.noorder = p.noorder WHERE s.id_specimen IS NOT NULL AND s.id_specimen <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'specimen_radiologi', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_specimen_radiologi s ON s.noorder = p.noorder WHERE s.id_specimen IS NOT NULL AND s.id_specimen <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'observation_lab', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_observation_lab s ON s.noorder = p.noorder WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'observation_radiologi', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_observation_radiologi s ON s.noorder = p.noorder WHERE s.id_observation IS NOT NULL AND s.id_observation <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'diagnosticreport_lab', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_diagnosticreport_lab s ON s.noorder = p.noorder WHERE s.id_diagnosticreport IS NOT NULL AND s.id_diagnosticreport <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'diagnosticreport_radiologi', v.bucket, COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_diagnosticreport_radiologi s ON s.noorder = p.noorder WHERE s.id_diagnosticreport IS NOT NULL AND s.id_diagnosticreport <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'diet', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_diet s ON s.no_rawat = v.no_rawat WHERE s.id_diet IS NOT NULL AND s.id_diet <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'allergy', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_allergy_intolerance s ON s.no_rawat = v.no_rawat WHERE s.id_allergy_intolerance IS NOT NULL AND s.id_allergy_intolerance <> '' GROUP BY v.bucket
+            UNION ALL SELECT 'immunization', v.bucket, COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_immunization s ON s.no_rawat = v.no_rawat WHERE s.id_immunization IS NOT NULL AND s.id_immunization <> '' GROUP BY v.bucket
         SQL;
 
         try {
-            return collect($this->simrs->select($sql, [$prefixFrom, $prefixTo, $fromDate, $toDate]));
+            return collect($this->simrs->select($sql, [$bucketFormat, $prefixFrom, $prefixTo, $fromDate, $toDate]));
         } catch (\Throwable) {
-            return $this->satusehatFallbackCategoryRows($prefixFrom, $prefixTo, $fromDate, $toDate);
+            return $this->satusehatFallbackCategoryRows($bucketFormat, $prefixFrom, $prefixTo, $fromDate, $toDate);
         }
     }
 
-    private function satusehatFallbackCategoryRows(string $prefixFrom, string $prefixTo, string $fromDate, string $toDate): Collection
+    private function satusehatFallbackCategoryRows(string $bucketFormat, string $prefixFrom, string $prefixTo, string $fromDate, string $toDate): Collection
     {
         $coreTables = [
             'condition' => ['satu_sehat_condition', 'id_condition'],
@@ -823,18 +883,19 @@ class DashboardService
         $collected = collect();
         foreach ($coreTables as $key => [$table, $idCol]) {
             try {
-                $row = $this->simrs->select(
-                    "SELECT ? AS category, COUNT(*) AS sent, COUNT(DISTINCT s.no_rawat) AS visits
+                $rows = $this->simrs->select(
+                    "SELECT ? AS category, DATE_FORMAT(r.tgl_registrasi, ?) AS bucket, COUNT(*) AS sent, COUNT(DISTINCT s.no_rawat) AS visits
                      FROM reg_periksa r
                      INNER JOIN {$table} s ON s.no_rawat = r.no_rawat
                      WHERE r.no_rawat >= ? AND r.no_rawat < ?
                        AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ?
                        AND r.stts <> 'Batal'
-                       AND s.{$idCol} IS NOT NULL AND s.{$idCol} <> ''",
-                    [$key, $prefixFrom, $prefixTo, $fromDate, $toDate]
-                )->first();
+                       AND s.{$idCol} IS NOT NULL AND s.{$idCol} <> ''
+                     GROUP BY bucket",
+                    [$key, $bucketFormat, $prefixFrom, $prefixTo, $fromDate, $toDate]
+                );
 
-                if ($row) {
+                foreach ($rows as $row) {
                     $collected->push($row);
                 }
             } catch (\Throwable) {
@@ -846,11 +907,16 @@ class DashboardService
     }
 
     /**
-     * @return array{0: array<int, object>, 1: array<int, object>, 2: int, 3: int}
+     * @return array{0: array<int, object>, 1: array<int, object>, 2: int, 3: int, 4: array<string, mixed>}
      */
     private function buildSatusehatCategories(Collection $rows, int $encounterSent, int $totalVisits): array
     {
-        $byKey = $rows->keyBy(fn ($row) => (string) ($row->category ?? ''));
+        $byKey = $rows->groupBy(fn ($row) => (string) ($row->category ?? ''))->map(function (Collection $items): object {
+            return (object) [
+                'sent' => (int) $items->sum('sent'),
+                'visits' => (int) $items->sum('visits'),
+            ];
+        });
         $metric = static function (string $key) use ($byKey): array {
             $row = $byKey->get($key);
 
@@ -1069,10 +1135,13 @@ class DashboardService
             }
             $percentage = $totalVisits > 0 ? round(($visits / $totalVisits) * 100, 1) : 0.0;
 
+            $isBasicResource = in_array($def['key'], ['encounter', 'condition'], true);
+
             return (object) [
                 'key' => $def['key'],
                 'label' => $def['label'],
                 'group' => $def['group'],
+                'resourceClass' => $isBasicResource ? 'Dasar' : 'Penunjang',
                 'description' => $def['description'],
                 'tableHint' => $def['tableHint'],
                 'sent' => $sent,
@@ -1097,7 +1166,83 @@ class DashboardService
         $totalAllResources = (int) $categories->sum('sent');
         $activeCategoriesCount = $categories->filter(fn (object $item) => $item->sent > 0)->count();
 
-        return [$categories->all(), $groups->all(), $totalAllResources, $activeCategoriesCount];
+        $byKeyCat = $categories->keyBy('key');
+        $conditionCat = $byKeyCat->get('condition');
+        $encounterCat = $byKeyCat->get('encounter');
+        $encounterPct = (float) ($encounterCat->percentage ?? ($totalVisits > 0 ? round(($encounterSent / $totalVisits) * 100, 1) : 0.0));
+        $conditionSent = (int) ($conditionCat->sent ?? 0);
+        $conditionVisits = (int) ($conditionCat->visits ?? 0);
+        $conditionPct = (float) ($conditionCat->percentage ?? 0.0);
+        $basicTotalSent = $encounterSent + $conditionSent;
+        $basicAveragePct = round(($encounterPct + $conditionPct) / 2, 1);
+
+        $supportingCats = $categories->where('resourceClass', 'Penunjang')->values();
+        $supportingTotalSent = (int) $supportingCats->sum('sent');
+        $supportingActiveCount = $supportingCats->filter(fn (object $item) => $item->sent > 0)->count();
+        $hasSupportingResources = $supportingTotalSent > 0;
+        $meetsBasicThreshold = $encounterPct > 50.0 && $conditionPct > 50.0;
+
+        if ($totalAllResources === 0) {
+            $categoryNumber = 5;
+            $categoryTitle = 'Terdaftar · Belum Mengirim Data';
+            $categoryDescription = 'Belum ada pengiriman data Resource Dasar maupun Resource Penunjang pada periode ini.';
+            $categoryTone = 'slate';
+        } elseif ($meetsBasicThreshold && $hasSupportingResources) {
+            $categoryNumber = 1;
+            $categoryTitle = 'Resource Dasar >50% + Penunjang Lengkap';
+            $categoryDescription = 'Capaian Encounter & Condition melampaui 50% kunjungan disertai pengiriman Resource Penunjang aktif.';
+            $categoryTone = 'emerald';
+        } elseif ($meetsBasicThreshold) {
+            $categoryNumber = 2;
+            $categoryTitle = 'Resource Dasar >50% (Dasar Saja)';
+            $categoryDescription = 'Capaian Encounter & Condition melampaui 50%, namun belum mengirimkan Resource Penunjang.';
+            $categoryTone = 'sky';
+        } elseif ($hasSupportingResources) {
+            $categoryNumber = 3;
+            $categoryTitle = 'Resource Dasar ≤50% + Penunjang';
+            $categoryDescription = 'Pengiriman Resource Dasar dan Penunjang sudah berjalan, tingkatkan rasio Encounter & Condition agar >50%.';
+            $categoryTone = 'amber';
+        } else {
+            $categoryNumber = 4;
+            $categoryTitle = 'Resource Dasar ≤50% (Dasar Saja)';
+            $categoryDescription = 'Baru mengirim sebagian Resource Dasar (≤50%) tanpa Resource Penunjang.';
+            $categoryTone = 'rose';
+        }
+
+        $tiers = [
+            ['number' => 1, 'label' => 'Kategori 1', 'rule' => 'Encounter & Condition >50% + Penunjang', 'active' => $categoryNumber === 1],
+            ['number' => 2, 'label' => 'Kategori 2', 'rule' => 'Encounter & Condition >50% (Dasar Saja)', 'active' => $categoryNumber === 2],
+            ['number' => 3, 'label' => 'Kategori 3', 'rule' => 'Encounter/Condition ≤50% + Penunjang', 'active' => $categoryNumber === 3],
+            ['number' => 4, 'label' => 'Kategori 4', 'rule' => 'Encounter/Condition ≤50% (Dasar Saja)', 'active' => $categoryNumber === 4],
+            ['number' => 5, 'label' => 'Kategori 5', 'rule' => 'Terdaftar · Belum Mengirim Data', 'active' => $categoryNumber === 5],
+        ];
+
+        $compliance = [
+            'categoryNumber' => $categoryNumber,
+            'categoryLabel' => "Kategori {$categoryNumber}",
+            'categoryTitle' => $categoryTitle,
+            'categoryDescription' => $categoryDescription,
+            'tone' => $categoryTone,
+            'meetsBasicThreshold' => $meetsBasicThreshold,
+            'hasSupportingResources' => $hasSupportingResources,
+            'basic' => [
+                'totalSent' => $basicTotalSent,
+                'encounterSent' => $encounterSent,
+                'encounterPercentage' => $encounterPct,
+                'conditionSent' => $conditionSent,
+                'conditionVisits' => $conditionVisits,
+                'conditionPercentage' => $conditionPct,
+                'averagePercentage' => $basicAveragePct,
+            ],
+            'supporting' => [
+                'totalSent' => $supportingTotalSent,
+                'activeCategoriesCount' => $supportingActiveCount,
+                'totalCategoriesCount' => $supportingCats->count(),
+            ],
+            'tiers' => $tiers,
+        ];
+
+        return [$categories->all(), $groups->all(), $totalAllResources, $activeCategoriesCount, $compliance];
     }
 
     private function cacheKey(CarbonImmutable $from, CarbonImmutable $to, bool $includeFinancial, bool $includePatientIdentity): string
