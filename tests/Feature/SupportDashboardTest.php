@@ -160,6 +160,13 @@ class SupportDashboardTest extends TestCase
         $this->actingAs($user)->get('/penunjang')->assertOk()
             ->assertSee('"from":"2026-12-09"', false);
 
+        // JSON AJAX request also serves straight from cache with hit=true metadata
+        $this->actingAs($user)->getJson('/penunjang?from=2026-12-09&to=2026-12-09')
+            ->assertOk()
+            ->assertJsonPath('from', '2026-12-09')
+            ->assertJsonPath('to', '2026-12-09')
+            ->assertJsonPath('cache.hit', true);
+
         CarbonImmutable::setTestNow();
     }
 }

@@ -18,14 +18,14 @@ class SupportOverviewService
     /**
      * Ambil ringkasan Dashboard Penunjang langsung dari Redis/Cache (Stale-While-Revalidate + revisi delta).
      *
-     * @return array{cards: array<int, array<string, mixed>>, topMedicines: array<int, array<string, mixed>>}
+     * @return array{cards: array<int, array<string, mixed>>, topMedicines: array<int, array<string, mixed>>, cache: array{store: string, hit: bool, stale: bool}}
      */
     public function get(CarbonImmutable $from, CarbonImmutable $to, bool $canPharmacy, bool $canService, bool $refresh = false): array
     {
         $rev = ($canPharmacy ? $this->incremental->moduleRevision('farmasi') : 0)
             + ($canService ? $this->incremental->moduleRevision('pelayanan') : 0);
         $cacheKey = implode(':', [
-            'simrs', 'support-overview', 'v3', "rev-{$rev}",
+            'simrs', 'support-overview', 'v4', "rev-{$rev}",
             'p'.(int) $canPharmacy, 's'.(int) $canService,
             $from->toDateString(), $to->toDateString(),
         ]);
@@ -40,7 +40,7 @@ class SupportOverviewService
             : (int) config('simrs.cache_ttl', 600);
         $staleTtl = max($freshTtl * 4, (int) config('simrs.cache_stale_ttl', 3600));
 
-        [$payload] = $this->cache->rememberStaleWhileRevalidate($cacheKey, $freshTtl, $staleTtl, function () use ($canPharmacy, $canService, $from, $refresh, $to): array {
+        [$payload, $hit, $stale] = $this->cache->rememberStaleWhileRevalidate($cacheKey, $freshTtl, $staleTtl, function () use ($canPharmacy, $canService, $from, $refresh, $to): array {
             $catalog = collect(config('reports.farmasi.reports', []))->keys()
                 ->map(fn (string $report) => ['module' => 'farmasi', 'report' => $report, 'allowed' => $canPharmacy])
                 ->merge([
@@ -106,6 +106,12 @@ class SupportOverviewService
                 'topMedicines' => $topMedicines,
             ];
         });
+
+        $payload['cache'] = [
+            'store' => $this->cache->activeStoreName(),
+            'hit' => $hit,
+            'stale' => $stale,
+        ];
 
         return $payload;
     }

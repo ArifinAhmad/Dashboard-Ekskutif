@@ -19,8 +19,18 @@ class DashboardStatisticsTest extends TestCase
         $queries = [];
 
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock) use (&$queries): void {
-            $mock->shouldReceive('select')->times(7)->andReturnUsing(function (string $query) use (&$queries): Collection {
+            $mock->shouldReceive('select')->times(8)->andReturnUsing(function (string $query) use (&$queries): Collection {
                 $queries[] = $query;
+                if (str_contains($query, 'satu_sehat_condition')) {
+                    return collect([
+                        (object) ['category' => 'condition', 'sent' => 110, 'visits' => 72],
+                        (object) ['category' => 'procedure', 'sent' => 45, 'visits' => 40],
+                        (object) ['category' => 'obs_ttv_respirasi', 'sent' => 30, 'visits' => 28],
+                        (object) ['category' => 'obs_ttv_spo2', 'sent' => 25, 'visits' => 24],
+                        (object) ['category' => 'medication_request', 'sent' => 18, 'visits' => 15],
+                        (object) ['category' => 'servicerequest_radiologi', 'sent' => 6, 'visits' => 6],
+                    ]);
+                }
                 if (str_contains($query, 'satu_sehat_encounter')) {
                     return collect([
                         (object) ['bucket' => '2026-11', 'unit' => 'Poli Umum', 'instalasi' => 'Rawat Jalan', 'total_kunjungan' => 100, 'terkirim' => 80],
@@ -76,6 +86,23 @@ class DashboardStatisticsTest extends TestCase
         $this->assertCount(2, $result['satusehat']['byUnit']);
         $this->assertCount(2, $result['satusehat']['byInstalasi']);
         $this->assertSame('Poli Umum', $result['satusehat']['byUnit'][0]->unit);
+        $this->assertCount(17, $result['satusehat']['categories']);
+        $this->assertCount(4, $result['satusehat']['byGroup']);
+        $this->assertSame(6, $result['satusehat']['activeCategoriesCount']);
+        $this->assertSame(17, $result['satusehat']['totalCategoriesCount']);
+        $this->assertSame(326, $result['satusehat']['totalAllResourcesSent']);
+        $categoriesByKey = collect($result['satusehat']['categories'])->keyBy('key');
+        $this->assertSame(92, $categoriesByKey->get('encounter')->sent);
+        $this->assertSame(63.9, $categoriesByKey->get('encounter')->percentage);
+        $this->assertSame(110, $categoriesByKey->get('condition')->sent);
+        $this->assertSame(50.0, $categoriesByKey->get('condition')->percentage);
+        $this->assertSame(55, $categoriesByKey->get('observation_ttv')->sent);
+        $this->assertSame(28, $categoriesByKey->get('observation_ttv')->visits);
+        $this->assertCount(2, $categoriesByKey->get('observation_ttv')->subItems);
+        $this->assertSame(18, $categoriesByKey->get('medication_request')->sent);
+        $this->assertSame(6, $categoriesByKey->get('service_request')->sent);
+        $this->assertSame(326, $result['summary']['satusehat_all_resources_total']);
+        $this->assertSame(6, $result['summary']['satusehat_active_categories_count']);
         $this->assertSame(40.0, $result['summary']['mjkn_adoption_rate']);
         $this->assertSame(60, $result['mjkn']['totalBooking']);
         $this->assertSame(48, $result['mjkn']['checkin']);
@@ -100,7 +127,12 @@ class DashboardStatisticsTest extends TestCase
         Cache::store('array')->flush();
 
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(7)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(8)->andReturnUsing(function (string $query): Collection {
+                if (str_contains($query, 'satu_sehat_condition')) {
+                    return collect([
+                        (object) ['category' => 'condition', 'sent' => 5, 'visits' => 4],
+                    ]);
+                }
                 if (str_contains($query, 'satu_sehat_encounter')) {
                     return collect([
                         (object) ['bucket' => '2026-11-02', 'unit' => 'Poli Umum', 'instalasi' => 'Rawat Jalan', 'total_kunjungan' => 9, 'terkirim' => 6],
@@ -156,7 +188,10 @@ class DashboardStatisticsTest extends TestCase
         Cache::store('array')->flush();
 
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(6)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(7)->andReturnUsing(function (string $query): Collection {
+                if (str_contains($query, 'satu_sehat_condition')) {
+                    return collect([]);
+                }
                 if (str_contains($query, 'satu_sehat_encounter')) {
                     return collect([
                         (object) ['bucket' => '2026-11-02', 'unit' => 'Poli Umum', 'instalasi' => 'Rawat Jalan', 'total_kunjungan' => 10, 'terkirim' => 8],

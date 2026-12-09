@@ -79,12 +79,24 @@ class WarmAllDashboards extends Command
             }
         }
 
-        // 3. Dashboard Penunjang (/penunjang) — default Hari Ini
+        // 3. Dashboard Penunjang (/penunjang) — Hari Ini, Mingguan (7 Hari), Bulan Ini, dan 3/6/9 Bulan
         if (! $this->option('reports')) {
             try {
-                $supportOverview->get($today, $today, true, true);
-                $supportOverview->get($today, $today, true, false);
-                $this->line('<info>READY</info> dashboard-penunjang (hari ini)');
+                $supportRanges = [
+                    [$today, $today],
+                    [$today->subDays(6), $today],
+                    [$today->startOfMonth(), $today],
+                ];
+                if ($this->option('long-ranges')) {
+                    foreach ([3, 6, 9] as $months) {
+                        $supportRanges[] = [$today->startOfMonth()->subMonths($months - 1), $today];
+                    }
+                }
+                foreach ($supportRanges as [$rangeFrom, $rangeTo]) {
+                    $supportOverview->get($rangeFrom, $rangeTo, true, true);
+                    $supportOverview->get($rangeFrom, $rangeTo, true, false);
+                }
+                $this->line('<info>READY</info> dashboard-penunjang (hari ini, 7 hari, bulan ini'.($this->option('long-ranges') ? ', 3/6/9 bulan' : '').')');
             } catch (\Throwable $exception) {
                 $failures++;
                 $this->line('<error>FAILED</error> dashboard-penunjang: '.$exception->getMessage());

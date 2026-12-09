@@ -351,19 +351,24 @@ class PharmacyReport
     private function medicineBy(string $dimension, CarbonImmutable $from, CarbonImmutable $to): array
     {
         $isClinic = $dimension === 'poli';
-        $dates = [$from->toDateString(), $to->addDay()->toDateString()];
+        $fromDate = $from->toDateString();
+        $toDate = $to->addDay()->toDateString();
+        $noRawatFrom = $from->subDay()->format('Y/m/d').'/';
+        $noRawatTo = $to->addDays(2)->format('Y/m/d').'/';
+        $pkBindings = [$noRawatFrom, $noRawatTo, $fromDate, $toDate];
+        $dates = [$fromDate, $toDate];
 
         if ($isClinic) {
             $rows = $this->simrs->select(
-                "SELECT x.kd_poli AS kode, x.nm_poli AS unit, b.kode_brng, b.nama_brng, COALESCE(s.satuan, b.kode_sat, '-') AS satuan, d.status, SUM(d.jml) AS jumlah, SUM(d.total - COALESCE(d.embalase, 0) - COALESCE(d.tuslah, 0)) AS biaya_obat, SUM(COALESCE(d.embalase, 0)) AS embalase, SUM(COALESCE(d.tuslah, 0)) AS tuslah, SUM(d.total) AS total FROM detail_pemberian_obat d INNER JOIN reg_periksa r ON r.no_rawat = d.no_rawat INNER JOIN poliklinik x ON x.kd_poli = r.kd_poli INNER JOIN databarang b ON b.kode_brng = d.kode_brng LEFT JOIN kodesatuan s ON s.kode_sat = b.kode_sat WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ? AND d.status = 'Ralan' GROUP BY x.kd_poli, x.nm_poli, b.kode_brng, b.nama_brng, s.satuan, b.kode_sat, d.status ORDER BY unit, b.nama_brng",
-                $dates
+                "SELECT x.kd_poli AS kode, x.nm_poli AS unit, b.kode_brng, b.nama_brng, COALESCE(s.satuan, b.kode_sat, '-') AS satuan, d.status, SUM(d.jml) AS jumlah, SUM(d.total - COALESCE(d.embalase, 0) - COALESCE(d.tuslah, 0)) AS biaya_obat, SUM(COALESCE(d.embalase, 0)) AS embalase, SUM(COALESCE(d.tuslah, 0)) AS tuslah, SUM(d.total) AS total FROM reg_periksa r INNER JOIN detail_pemberian_obat d ON d.no_rawat = r.no_rawat AND d.status = 'Ralan' INNER JOIN poliklinik x ON x.kd_poli = r.kd_poli INNER JOIN databarang b ON b.kode_brng = d.kode_brng LEFT JOIN kodesatuan s ON s.kode_sat = b.kode_sat WHERE r.no_rawat >= ? AND r.no_rawat < ? AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ? GROUP BY x.kd_poli, x.nm_poli, b.kode_brng, b.nama_brng, s.satuan, b.kode_sat, d.status ORDER BY unit, b.nama_brng",
+                $pkBindings
             );
             $all = $this->combineMedicineRows($rows);
             $datasets = ['Obat per poliklinik' => $all];
         } else {
             $outpatientRows = $this->simrs->select(
-                "SELECT x.kd_dokter AS kode, x.nm_dokter AS unit, b.kode_brng, b.nama_brng, COALESCE(s.satuan, b.kode_sat, '-') AS satuan, 'Ralan' AS status, SUM(d.jml) AS jumlah, SUM(d.total - COALESCE(d.embalase, 0) - COALESCE(d.tuslah, 0)) AS biaya_obat, SUM(COALESCE(d.embalase, 0)) AS embalase, SUM(COALESCE(d.tuslah, 0)) AS tuslah, SUM(d.total) AS total FROM detail_pemberian_obat d INNER JOIN reg_periksa r ON r.no_rawat = d.no_rawat INNER JOIN dokter x ON x.kd_dokter = r.kd_dokter INNER JOIN databarang b ON b.kode_brng = d.kode_brng LEFT JOIN kodesatuan s ON s.kode_sat = b.kode_sat WHERE r.tgl_registrasi >= ? AND r.tgl_registrasi < ? AND d.status = 'Ralan' GROUP BY x.kd_dokter, x.nm_dokter, b.kode_brng, b.nama_brng, s.satuan, b.kode_sat ORDER BY unit, b.nama_brng",
-                $dates
+                "SELECT x.kd_dokter AS kode, x.nm_dokter AS unit, b.kode_brng, b.nama_brng, COALESCE(s.satuan, b.kode_sat, '-') AS satuan, 'Ralan' AS status, SUM(d.jml) AS jumlah, SUM(d.total - COALESCE(d.embalase, 0) - COALESCE(d.tuslah, 0)) AS biaya_obat, SUM(COALESCE(d.embalase, 0)) AS embalase, SUM(COALESCE(d.tuslah, 0)) AS tuslah, SUM(d.total) AS total FROM reg_periksa r INNER JOIN detail_pemberian_obat d ON d.no_rawat = r.no_rawat AND d.status = 'Ralan' INNER JOIN dokter x ON x.kd_dokter = r.kd_dokter INNER JOIN databarang b ON b.kode_brng = d.kode_brng LEFT JOIN kodesatuan s ON s.kode_sat = b.kode_sat WHERE r.no_rawat >= ? AND r.no_rawat < ? AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ? GROUP BY x.kd_dokter, x.nm_dokter, b.kode_brng, b.nama_brng, s.satuan, b.kode_sat ORDER BY unit, b.nama_brng",
+                $pkBindings
             );
             $inpatientRows = $this->simrs->select(
                 "SELECT x.kd_dokter AS kode, x.nm_dokter AS unit, b.kode_brng, b.nama_brng, COALESCE(s.satuan, b.kode_sat, '-') AS satuan, 'Ranap' AS status, SUM(sop.jumlah) AS jumlah, SUM(sop.jumlah * COALESCE(b.dasar, 0)) AS biaya_obat, 0 AS embalase, 0 AS tuslah, SUM(sop.jumlah * COALESCE(b.dasar, 0)) AS total FROM stok_obat_pasien sop INNER JOIN reg_periksa r ON r.no_rawat = sop.no_rawat INNER JOIN dokter x ON x.kd_dokter = r.kd_dokter INNER JOIN databarang b ON b.kode_brng = sop.kode_brng LEFT JOIN kodesatuan s ON s.kode_sat = b.kode_sat WHERE sop.tanggal >= ? AND sop.tanggal < ? GROUP BY x.kd_dokter, x.nm_dokter, b.kode_brng, b.nama_brng, s.satuan, b.kode_sat ORDER BY unit, b.nama_brng",

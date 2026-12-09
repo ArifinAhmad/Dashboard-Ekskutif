@@ -84,10 +84,28 @@ class ReportManager
 
     private function cacheKey(string $module, string $report, CarbonImmutable $from, CarbonImmutable $to): string
     {
+        if ($module === 'farmasi' && in_array($report, ['sisa-stok', 'darurat-stok'], true)) {
+            $revisionTag = $this->revisionTag($module, CarbonImmutable::today(config('app.timezone')));
+
+            return implode(':', [
+                'simrs', 'report', 'schema-v16', config('simrs.report_cache_version'), $revisionTag,
+                $module, $report, 'snapshot',
+            ]);
+        }
+
+        if ($module === 'farmasi' && $report === 'vendor-bulanan') {
+            $revisionTag = $this->revisionTag($module, $to);
+
+            return implode(':', [
+                'simrs', 'report', 'schema-v16', config('simrs.report_cache_version'), $revisionTag,
+                $module, $report, 'year-'.$from->year,
+            ]);
+        }
+
         $revisionTag = $this->revisionTag($module, $to);
 
         return implode(':', [
-            'simrs', 'report', 'schema-v15', config('simrs.report_cache_version'), $revisionTag,
+            'simrs', 'report', 'schema-v16', config('simrs.report_cache_version'), $revisionTag,
             $module, $report, $from->toDateString(), $to->toDateString(),
         ]);
     }

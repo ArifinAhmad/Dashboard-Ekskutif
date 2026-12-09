@@ -205,6 +205,16 @@ class SimrsCache
         });
     }
 
+    public function activeStoreName(): string
+    {
+        $store = (string) config('simrs.cache_store', 'file');
+        if ($store === 'redis' && $this->isPrimaryOnCooldown()) {
+            return (string) config('simrs.cache_fallback_store', 'file');
+        }
+
+        return $store;
+    }
+
     private function repository(): array
     {
         $store = (string) config('simrs.cache_store', 'file');

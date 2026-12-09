@@ -16,9 +16,10 @@ class PharmacyMedicineReportTest extends TestCase
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
             $mock->shouldReceive('select')->once()->withArgs(function (string $query, array $bindings): bool {
                 $this->assertStringContainsString("AND d.status = 'Ralan'", $query);
+                $this->assertStringContainsString('r.no_rawat >= ? AND r.no_rawat < ?', $query);
                 $this->assertStringContainsString('d.status', $query);
                 $this->assertStringNotContainsString('AS jumlah_d.status', $query);
-                $this->assertSame(['2026-11-01', '2026-12-01'], $bindings);
+                $this->assertSame(['2026/10/31/', '2026/12/02/', '2026-11-01', '2026-12-01'], $bindings);
 
                 return true;
             })->andReturn($this->rows()->where('status', 'Ralan')->values());

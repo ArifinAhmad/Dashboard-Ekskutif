@@ -6,11 +6,12 @@ use App\Http\Requests\ReportFilterRequest;
 use App\Services\AuditService;
 use App\Services\SupportOverviewService;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
 
 class SupportDashboardController extends Controller
 {
-    public function __invoke(ReportFilterRequest $request, SupportOverviewService $overview, AuditService $audit): View
+    public function __invoke(ReportFilterRequest $request, SupportOverviewService $overview, AuditService $audit): View|JsonResponse
     {
         $user = $request->user();
         $canPharmacy = $user->hasPermission('pharmacy.view');
@@ -26,12 +27,19 @@ class SupportDashboardController extends Controller
 
         $audit->record($request, 'support.dashboard.view', 'support', ['from' => $from->toDateString(), 'to' => $to->toDateString()]);
 
-        return view('support.dashboard', ['supportInitialState' => [
+        $state = [
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'cards' => $payload['cards'],
             'topMedicines' => $payload['topMedicines'],
+            'cache' => $payload['cache'] ?? ['store' => 'file', 'hit' => false, 'stale' => false],
             'showUrl' => route('support.dashboard'),
-        ]]);
+        ];
+
+        if ($request->wantsJson()) {
+            return response()->json($state);
+        }
+
+        return view('support.dashboard', ['supportInitialState' => $state]);
     }
 }

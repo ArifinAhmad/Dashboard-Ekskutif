@@ -4,6 +4,7 @@ namespace App\Services\Simrs;
 
 use App\Services\IncrementalCacheService;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 
 class DashboardService
 {
@@ -243,7 +244,7 @@ class DashboardService
         [$from, $to, $bucketFormat, $labels, $groupByMonthWeek] = $this->statisticsRange($asOf, $period, $selectedYear, $selectedMonth, $rangeFrom, $rangeTo);
         $igdCode = config('simrs.igd_code');
         $rev = $this->dashboardRevision();
-        $cacheKey = "simrs:dashboard:statistics:v7:rev-{$rev}:{$period}:t".(int) $includeTaskIds.":{$from->toDateString()}:{$to->toDateString()}:{$asOf->toDateString()}:igd-{$igdCode}";
+        $cacheKey = "simrs:dashboard:statistics:v8:rev-{$rev}:{$period}:t".(int) $includeTaskIds.":{$from->toDateString()}:{$to->toDateString()}:{$asOf->toDateString()}:igd-{$igdCode}";
         $freshTtl = (int) config('simrs.cache_ttl', 600);
         $staleTtl = max($freshTtl, (int) config('simrs.cache_stale_ttl', 3600));
 
@@ -488,6 +489,13 @@ class DashboardService
                 ->sortByDesc('sent')
                 ->values();
 
+            $satusehatCategoryRows = $this->satusehatCategoryRows($from, $to);
+            [$satusehatCategories, $satusehatGroups, $satusehatTotalAllResources, $satusehatActiveCategoriesCount] = $this->buildSatusehatCategories(
+                $satusehatCategoryRows,
+                $satusehatTotalSent,
+                $satusehatTotalVisits,
+            );
+
             $satusehatPanel = [
                 'totalSent' => $satusehatTotalSent,
                 'totalVisits' => $satusehatTotalVisits,
@@ -497,6 +505,11 @@ class DashboardService
                 'totalUnitsCount' => $satusehatAllUnits->count(),
                 'byUnit' => $satusehatSendingUnits->all(),
                 'byInstalasi' => $satusehatByInstalasi->all(),
+                'categories' => $satusehatCategories,
+                'byGroup' => $satusehatGroups,
+                'totalAllResourcesSent' => $satusehatTotalAllResources,
+                'activeCategoriesCount' => $satusehatActiveCategoriesCount,
+                'totalCategoriesCount' => count($satusehatCategories),
             ];
 
             $ralanSeriesTotal = (int) $series->sum('ralan');
@@ -600,6 +613,8 @@ class DashboardService
                     'satusehat_sent_total' => $satusehatTotalSent,
                     'satusehat_visits_total' => $satusehatTotalVisits,
                     'satusehat_percentage' => $satusehatPercentage,
+                    'satusehat_all_resources_total' => $satusehatTotalAllResources,
+                    'satusehat_active_categories_count' => $satusehatActiveCategoriesCount,
                 ],
             ];
         });
@@ -737,6 +752,352 @@ class DashboardService
             GROUP BY x.tanggal
             ORDER BY x.tanggal
         SQL, [...$dates, ...$dates, ...$dates, ...$dates]);
+    }
+
+    private function satusehatCategoryRows(CarbonImmutable $from, CarbonImmutable $to): Collection
+    {
+        $prefixFrom = $from->subDay()->format('Y/m/d').'/';
+        $prefixTo = $to->addDay()->format('Y/m/d').'/';
+        $fromDate = $from->toDateString();
+        $toDate = $to->toDateString();
+
+        $sql = <<<'SQL'
+            WITH v AS (
+                SELECT r.no_rawat
+                FROM reg_periksa r
+                WHERE r.no_rawat >= ? AND r.no_rawat < ?
+                  AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ?
+                  AND r.stts <> 'Batal'
+            )
+            SELECT 'condition' AS category, COUNT(*) AS sent, COUNT(DISTINCT s.no_rawat) AS visits FROM v INNER JOIN satu_sehat_condition s ON s.no_rawat = v.no_rawat WHERE s.id_condition IS NOT NULL AND s.id_condition <> ''
+            UNION ALL SELECT 'procedure', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_procedure s ON s.no_rawat = v.no_rawat WHERE s.id_procedure IS NOT NULL AND s.id_procedure <> ''
+            UNION ALL SELECT 'clinical_impression', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_clinicalimpression s ON s.no_rawat = v.no_rawat WHERE s.id_clinicalimpression IS NOT NULL AND s.id_clinicalimpression <> ''
+            UNION ALL SELECT 'careplan', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_careplan s ON s.no_rawat = v.no_rawat WHERE s.id_careplan IS NOT NULL AND s.id_careplan <> ''
+            UNION ALL SELECT 'obs_ttv_respirasi', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvrespirasi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_spo2', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvspo2 s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_kesadaran', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvkesadaran s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_nadi', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvnadi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_suhu', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvsuhu s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_gcs', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvgcs s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_tensi', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvtensi s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_tb', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvtb s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_bb', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvbb s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'obs_ttv_lp', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_observationttvlp s ON s.no_rawat = v.no_rawat WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'medication_request', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationrequest s ON s.no_resep = ro.no_resep WHERE s.id_medicationrequest IS NOT NULL AND s.id_medicationrequest <> ''
+            UNION ALL SELECT 'medication_request_racikan', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationrequest_racikan s ON s.no_resep = ro.no_resep WHERE s.id_medicationrequest IS NOT NULL AND s.id_medicationrequest <> ''
+            UNION ALL SELECT 'medication_statement', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationstatement s ON s.no_resep = ro.no_resep WHERE s.id_medicationstatement IS NOT NULL AND s.id_medicationstatement <> ''
+            UNION ALL SELECT 'medication_statement_racikan', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_medicationstatement_racikan s ON s.no_resep = ro.no_resep WHERE s.id_medicationstatement IS NOT NULL AND s.id_medicationstatement <> ''
+            UNION ALL SELECT 'medication_dispense', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_medicationdispense s ON s.no_rawat = v.no_rawat WHERE s.id_medicationdispanse IS NOT NULL AND s.id_medicationdispanse <> ''
+            UNION ALL SELECT 'questionnaire_response', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_questionnaireresponse s ON s.no_rawat = v.no_rawat WHERE s.id_questionnaireresponse IS NOT NULL AND s.id_questionnaireresponse <> ''
+            UNION ALL SELECT 'questionnaire_farmasi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN resep_obat ro ON ro.no_rawat = v.no_rawat INNER JOIN satu_sehat_questionresponse_telaah_farmasi s ON s.no_resep = ro.no_resep WHERE s.id_questionresponse IS NOT NULL AND s.id_questionresponse <> ''
+            UNION ALL SELECT 'servicerequest_lab', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_servicerequest_lab s ON s.noorder = p.noorder WHERE s.id_servicerequest IS NOT NULL AND s.id_servicerequest <> ''
+            UNION ALL SELECT 'servicerequest_radiologi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_servicerequest_radiologi s ON s.noorder = p.noorder WHERE s.id_servicerequest IS NOT NULL AND s.id_servicerequest <> ''
+            UNION ALL SELECT 'specimen_lab', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_specimen_lab s ON s.noorder = p.noorder WHERE s.id_specimen IS NOT NULL AND s.id_specimen <> ''
+            UNION ALL SELECT 'specimen_radiologi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_specimen_radiologi s ON s.noorder = p.noorder WHERE s.id_specimen IS NOT NULL AND s.id_specimen <> ''
+            UNION ALL SELECT 'observation_lab', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_observation_lab s ON s.noorder = p.noorder WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'observation_radiologi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_observation_radiologi s ON s.noorder = p.noorder WHERE s.id_observation IS NOT NULL AND s.id_observation <> ''
+            UNION ALL SELECT 'diagnosticreport_lab', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_lab p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_diagnosticreport_lab s ON s.noorder = p.noorder WHERE s.id_diagnosticreport IS NOT NULL AND s.id_diagnosticreport <> ''
+            UNION ALL SELECT 'diagnosticreport_radiologi', COUNT(*), COUNT(DISTINCT v.no_rawat) FROM v INNER JOIN permintaan_radiologi p ON p.no_rawat = v.no_rawat INNER JOIN satu_sehat_diagnosticreport_radiologi s ON s.noorder = p.noorder WHERE s.id_diagnosticreport IS NOT NULL AND s.id_diagnosticreport <> ''
+            UNION ALL SELECT 'diet', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_diet s ON s.no_rawat = v.no_rawat WHERE s.id_diet IS NOT NULL AND s.id_diet <> ''
+            UNION ALL SELECT 'allergy', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_allergy_intolerance s ON s.no_rawat = v.no_rawat WHERE s.id_allergy_intolerance IS NOT NULL AND s.id_allergy_intolerance <> ''
+            UNION ALL SELECT 'immunization', COUNT(*), COUNT(DISTINCT s.no_rawat) FROM v INNER JOIN satu_sehat_immunization s ON s.no_rawat = v.no_rawat WHERE s.id_immunization IS NOT NULL AND s.id_immunization <> ''
+        SQL;
+
+        try {
+            return collect($this->simrs->select($sql, [$prefixFrom, $prefixTo, $fromDate, $toDate]));
+        } catch (\Throwable) {
+            return $this->satusehatFallbackCategoryRows($prefixFrom, $prefixTo, $fromDate, $toDate);
+        }
+    }
+
+    private function satusehatFallbackCategoryRows(string $prefixFrom, string $prefixTo, string $fromDate, string $toDate): Collection
+    {
+        $coreTables = [
+            'condition' => ['satu_sehat_condition', 'id_condition'],
+            'procedure' => ['satu_sehat_procedure', 'id_procedure'],
+            'clinical_impression' => ['satu_sehat_clinicalimpression', 'id_clinicalimpression'],
+            'careplan' => ['satu_sehat_careplan', 'id_careplan'],
+            'medication_dispense' => ['satu_sehat_medicationdispense', 'id_medicationdispanse'],
+        ];
+
+        $collected = collect();
+        foreach ($coreTables as $key => [$table, $idCol]) {
+            try {
+                $row = $this->simrs->select(
+                    "SELECT ? AS category, COUNT(*) AS sent, COUNT(DISTINCT s.no_rawat) AS visits
+                     FROM reg_periksa r
+                     INNER JOIN {$table} s ON s.no_rawat = r.no_rawat
+                     WHERE r.no_rawat >= ? AND r.no_rawat < ?
+                       AND r.tgl_registrasi >= ? AND r.tgl_registrasi < ?
+                       AND r.stts <> 'Batal'
+                       AND s.{$idCol} IS NOT NULL AND s.{$idCol} <> ''",
+                    [$key, $prefixFrom, $prefixTo, $fromDate, $toDate]
+                )->first();
+
+                if ($row) {
+                    $collected->push($row);
+                }
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        return $collected;
+    }
+
+    /**
+     * @return array{0: array<int, object>, 1: array<int, object>, 2: int, 3: int}
+     */
+    private function buildSatusehatCategories(Collection $rows, int $encounterSent, int $totalVisits): array
+    {
+        $byKey = $rows->keyBy(fn ($row) => (string) ($row->category ?? ''));
+        $metric = static function (string $key) use ($byKey): array {
+            $row = $byKey->get($key);
+
+            return [
+                'sent' => (int) ($row->sent ?? 0),
+                'visits' => (int) ($row->visits ?? 0),
+            ];
+        };
+
+        $definitions = [
+            [
+                'key' => 'encounter',
+                'label' => 'Encounter',
+                'group' => 'Kunjungan',
+                'description' => 'Data kunjungan & registrasi pasien',
+                'tableHint' => 'satu_sehat_encounter',
+                'override' => ['sent' => $encounterSent, 'visits' => $encounterSent],
+            ],
+            [
+                'key' => 'condition',
+                'label' => 'Condition (Diagnosis)',
+                'group' => 'Klinis',
+                'description' => 'Diagnosis klinis ICD-10 pasien',
+                'tableHint' => 'satu_sehat_condition',
+                'sources' => ['condition' => 'Diagnosis'],
+            ],
+            [
+                'key' => 'observation_ttv',
+                'label' => 'Observation TTV',
+                'group' => 'Klinis',
+                'description' => 'Observasi tanda vital (Respirasi, SpO2, Nadi, Suhu, Tensi, GCS, TB/BB/LP)',
+                'tableHint' => 'satu_sehat_observationttv*',
+                'sources' => [
+                    'obs_ttv_respirasi' => 'Respirasi',
+                    'obs_ttv_spo2' => 'SpO2',
+                    'obs_ttv_kesadaran' => 'Kesadaran',
+                    'obs_ttv_nadi' => 'Nadi',
+                    'obs_ttv_suhu' => 'Suhu',
+                    'obs_ttv_gcs' => 'GCS',
+                    'obs_ttv_tensi' => 'Tensi',
+                    'obs_ttv_tb' => 'Tinggi Badan',
+                    'obs_ttv_bb' => 'Berat Badan',
+                    'obs_ttv_lp' => 'Lingkar Perut',
+                ],
+                'visitAggregate' => 'max',
+            ],
+            [
+                'key' => 'procedure',
+                'label' => 'Procedure (Tindakan)',
+                'group' => 'Klinis',
+                'description' => 'Tindakan & prosedur medis ICD-9-CM',
+                'tableHint' => 'satu_sehat_procedure',
+                'sources' => ['procedure' => 'Tindakan'],
+            ],
+            [
+                'key' => 'clinical_impression',
+                'label' => 'Clinical Impression',
+                'group' => 'Klinis',
+                'description' => 'Penilaian klinis & asesmen dokter',
+                'tableHint' => 'satu_sehat_clinicalimpression',
+                'sources' => ['clinical_impression' => 'Clinical Impression'],
+            ],
+            [
+                'key' => 'careplan',
+                'label' => 'CarePlan',
+                'group' => 'Klinis',
+                'description' => 'Rencana perawatan & tindak lanjut pasien',
+                'tableHint' => 'satu_sehat_careplan',
+                'sources' => ['careplan' => 'CarePlan'],
+            ],
+            [
+                'key' => 'medication_request',
+                'label' => 'Medication Request',
+                'group' => 'Farmasi',
+                'description' => 'Permintaan resep obat non-racikan & racikan',
+                'tableHint' => 'satu_sehat_medicationrequest*',
+                'sources' => [
+                    'medication_request' => 'Non-Racikan',
+                    'medication_request_racikan' => 'Racikan',
+                ],
+                'visitAggregate' => 'max',
+            ],
+            [
+                'key' => 'medication_statement',
+                'label' => 'Medication Statement',
+                'group' => 'Farmasi',
+                'description' => 'Pernyataan / riwayat konsumsi obat pasien',
+                'tableHint' => 'satu_sehat_medicationstatement*',
+                'sources' => [
+                    'medication_statement' => 'Non-Racikan',
+                    'medication_statement_racikan' => 'Racikan',
+                ],
+                'visitAggregate' => 'max',
+            ],
+            [
+                'key' => 'medication_dispense',
+                'label' => 'Medication Dispense',
+                'group' => 'Farmasi',
+                'description' => 'Penyerahan / dispensing obat farmasi',
+                'tableHint' => 'satu_sehat_medicationdispense',
+                'sources' => ['medication_dispense' => 'Dispense'],
+            ],
+            [
+                'key' => 'questionnaire_response',
+                'label' => 'Questionnaire Response',
+                'group' => 'Klinis',
+                'description' => 'Kuesioner klinis & telaah resep farmasi',
+                'tableHint' => 'satu_sehat_questionnaire*',
+                'sources' => [
+                    'questionnaire_response' => 'Klinis',
+                    'questionnaire_farmasi' => 'Telaah Farmasi',
+                ],
+                'visitAggregate' => 'max',
+            ],
+            [
+                'key' => 'service_request',
+                'label' => 'ServiceRequest',
+                'group' => 'Penunjang',
+                'description' => 'Permintaan pemeriksaan Laboratorium & Radiologi',
+                'tableHint' => 'satu_sehat_servicerequest_*',
+                'sources' => [
+                    'servicerequest_lab' => 'Laboratorium',
+                    'servicerequest_radiologi' => 'Radiologi',
+                ],
+                'visitAggregate' => 'sum',
+            ],
+            [
+                'key' => 'specimen',
+                'label' => 'Specimen',
+                'group' => 'Penunjang',
+                'description' => 'Pengambilan spesimen Laboratorium & Radiologi',
+                'tableHint' => 'satu_sehat_specimen_*',
+                'sources' => [
+                    'specimen_lab' => 'Laboratorium',
+                    'specimen_radiologi' => 'Radiologi',
+                ],
+                'visitAggregate' => 'sum',
+            ],
+            [
+                'key' => 'observation_penunjang',
+                'label' => 'Observation Penunjang',
+                'group' => 'Penunjang',
+                'description' => 'Hasil observasi Laboratorium & Radiologi',
+                'tableHint' => 'satu_sehat_observation_lab/rad',
+                'sources' => [
+                    'observation_lab' => 'Laboratorium',
+                    'observation_radiologi' => 'Radiologi',
+                ],
+                'visitAggregate' => 'sum',
+            ],
+            [
+                'key' => 'diagnostic_report',
+                'label' => 'DiagnosticReport',
+                'group' => 'Penunjang',
+                'description' => 'Laporan diagnostik Laboratorium & Radiologi',
+                'tableHint' => 'satu_sehat_diagnosticreport_*',
+                'sources' => [
+                    'diagnosticreport_lab' => 'Laboratorium',
+                    'diagnosticreport_radiologi' => 'Radiologi',
+                ],
+                'visitAggregate' => 'sum',
+            ],
+            [
+                'key' => 'diet',
+                'label' => 'Diet / Nutrisi',
+                'group' => 'Klinis',
+                'description' => 'Permintaan diet & gizi pasien',
+                'tableHint' => 'satu_sehat_diet',
+                'sources' => ['diet' => 'Diet'],
+            ],
+            [
+                'key' => 'allergy_intolerance',
+                'label' => 'Allergy Intolerance',
+                'group' => 'Klinis',
+                'description' => 'Catatan alergi & intoleransi pasien',
+                'tableHint' => 'satu_sehat_allergy_intolerance',
+                'sources' => ['allergy' => 'Alergi'],
+            ],
+            [
+                'key' => 'immunization',
+                'label' => 'Immunization',
+                'group' => 'Klinis',
+                'description' => 'Data pemberian imunisasi / vaksinasi',
+                'tableHint' => 'satu_sehat_immunization',
+                'sources' => ['immunization' => 'Imunisasi'],
+            ],
+        ];
+
+        $categories = collect($definitions)->map(function (array $def) use ($metric, $totalVisits): object {
+            if (isset($def['override'])) {
+                $sent = (int) $def['override']['sent'];
+                $visits = (int) $def['override']['visits'];
+                $subItems = [];
+            } else {
+                $sent = 0;
+                $visits = 0;
+                $subItems = [];
+                $isMulti = count($def['sources']) > 1;
+                $mode = $def['visitAggregate'] ?? 'max';
+                foreach ($def['sources'] as $sourceKey => $sourceLabel) {
+                    $m = $metric($sourceKey);
+                    $sent += $m['sent'];
+                    $visits = $mode === 'sum' ? ($visits + $m['visits']) : max($visits, $m['visits']);
+                    if ($isMulti && $m['sent'] > 0) {
+                        $subItems[] = (object) [
+                            'label' => $sourceLabel,
+                            'sent' => $m['sent'],
+                            'visits' => $m['visits'],
+                        ];
+                    }
+                }
+            }
+
+            if ($totalVisits > 0) {
+                $visits = min($totalVisits, $visits);
+            }
+            $percentage = $totalVisits > 0 ? round(($visits / $totalVisits) * 100, 1) : 0.0;
+
+            return (object) [
+                'key' => $def['key'],
+                'label' => $def['label'],
+                'group' => $def['group'],
+                'description' => $def['description'],
+                'tableHint' => $def['tableHint'],
+                'sent' => $sent,
+                'visits' => $visits,
+                'percentage' => $percentage,
+                'subItems' => $subItems,
+            ];
+        })->values();
+
+        $groupOrder = ['Kunjungan', 'Klinis', 'Farmasi', 'Penunjang'];
+        $groups = collect($groupOrder)->map(function (string $group) use ($categories): object {
+            $items = $categories->where('group', $group);
+
+            return (object) [
+                'group' => $group,
+                'sent' => (int) $items->sum('sent'),
+                'activeCount' => $items->filter(fn (object $item) => $item->sent > 0)->count(),
+                'totalCount' => $items->count(),
+            ];
+        })->values();
+
+        $totalAllResources = (int) $categories->sum('sent');
+        $activeCategoriesCount = $categories->filter(fn (object $item) => $item->sent > 0)->count();
+
+        return [$categories->all(), $groups->all(), $totalAllResources, $activeCategoriesCount];
     }
 
     private function cacheKey(CarbonImmutable $from, CarbonImmutable $to, bool $includeFinancial, bool $includePatientIdentity): string

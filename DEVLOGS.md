@@ -375,3 +375,47 @@ Dashboard Penunjang (`/penunjang`) sebelumnya memuat default 30 hari terakhir (1
 - `npm run build` (`vite build`) lulus dalam `5.78s`.
 - `php vendor/bin/pint --test` pada seluruh 6 file PHP terkait lulus (`passed`).
 - `php artisan test --compact` pada 5 suite terkait (`SupportDashboardTest`, `ReportDateFilterTest`, `CashierPaymentMethodReportTest`, `CashierPaymentMethodChartTest`, `UnifiedDashboardCacheTest`) lulus penuh: **13 passed (112 assertions)** dalam `18.32s`.
+
+## 2026-12-09 - Penambahan Kategori Pengiriman Resource FHIR Satu Sehat di Dashboard Utama
+
+### Konteks
+
+Panel Satu Sehat pada Dashboard Utama sebelumnya hanya menampilkan metrik `satu_sehat_encounter` (tren pengiriman, persentase, dan unit pengirim). Pengguna meminta kelengkapan kategori pengiriman data Satu Sehat (Encounter dan resource FHIR lainnya) langsung pada panel Satu Sehat di Dashboard Utama.
+
+### Implementasi & Optimasi
+
+- **Audit Schema & Optimasi Query (`DashboardService::satusehatCategoryRows`)**:
+  - Memetakan 33 tabel transaksi `satu_sehat_*` SIMRS Khanza ke **17 kategori resource FHIR** standar dalam 4 kelompok (`Kunjungan`, `Klinis`, `Farmasi`, `Penunjang`) beserta sub-rincian (10 jenis TTV, non-racikan/racikan obat, klinis/telaah farmasi, serta lab/radiologi).
+  - Karena `reg_periksa` pada SIMRS Khanza hanya memiliki `PRIMARY (no_rawat)` tanpa indeks `tgl_registrasi`, CTE `WITH v AS (...)` memanfaatkan filter rentang primary key `r.no_rawat >= YYYY/MM/DD/ AND r.no_rawat < YYYY/MM/DD/` (±1 hari) bersama filter eksak `r.tgl_registrasi`, memangkas waktu eksekusi 33 tabel dari `~3,5 detik` menjadi **`~41 ms`** (1 hari), **`~147 ms`** (1 bulan), dan **`~260 ms`** (3 bulan), serta menyediakan fallback aman jika ada tabel opsional yang belum tersedia.
+  - Versi cache Redis SWR `DashboardService::statistics()` dinaikkan ke `v8` agar seluruh payload baru langsung ter-cache dan ikut dihangatkan oleh `simrs:warm-all --long-ranges`.
+- **UI Panel Satu Sehat (`SatusehatSummaryPanel.vue`)**:
+  - Menambahkan KPI **Total Data Resource FHIR** (`activeCategoriesCount / totalCategoriesCount`), ringkasan kartu kategori utama langsung di tab *Tren Pengiriman*, serta tab baru **Kategori Pengiriman** lengkap dengan kartu ringkasan kelompok, filter kelompok, toggle *Hanya yang aktif*, pengurutan `DESC`/`ASC`, grafik bar horizontal ApexCharts, dan daftar progres per kategori beserta chip sub-rincian.
+
+### Bukti Verifikasi
+
+- `npm run build` (`vite build`) lulus dalam `18.42s`.
+- `php vendor/bin/pint --test` pada `DashboardService.php` dan `DashboardStatisticsTest.php` lulus (`passed`).
+- `php artisan test --compact` pada 5 suite terkait (`DashboardStatisticsTest`, `DashboardDataTest`, `DashboardDisplayModeTest`, `VueFrontendContractTest`, `UnifiedDashboardCacheTest`) lulus penuh: **21 passed (182 assertions)** dalam `33.66s`.
+
+## 2026-12-09 - Optimasi Performa & Redis Dashboard Penunjang (21,5 Detik → 0,45 Detik)
+
+### Akar Masalah
+
+Benchmark langsung terhadap 12 laporan yang dimuat oleh Dashboard Penunjang (`/penunjang`) menunjukkan 97,7% waktu muat awal (`21.527,6 ms`) berasal dari 2 query pada `PharmacyReport::medicineBy()`:
+- `farmasi/obat-per-poli`: **10.257,5 ms**
+- `farmasi/obat-per-dokter`: **10.771,4 ms**
+Kedua query tersebut memfilter `reg_periksa.tgl_registrasi` tanpa indeks sehingga MariaDB melakukan full-table scan jutaan baris `detail_pemberian_obat`. Selain itu, perpindahan filter periode di `SupportOverviewDashboard.vue` masih melakukan full-page reload, laporan snapshot (`sisa-stok`, `darurat-stok`, `vendor-bulanan`) di-cache terpisah per tanggal, dan `simrs:warm-all` baru menghangatkan preset `Hari Ini` saja untuk `/penunjang`.
+
+### Perbaikan
+
+- **`PharmacyReport::medicineBy()`**: membalik urutan join agar diawali `reg_periksa r` dengan filter rentang primary key `r.no_rawat >= YYYY/MM/DD/ AND r.no_rawat < YYYY/MM/DD/` (±1–2 hari) + `r.tgl_registrasi`. Hasil benchmark live: `obat-per-poli` turun ke **24,8 ms** (413× lebih cepat), `obat-per-dokter` turun ke **79,6 ms** (135× lebih cepat), total 12 laporan uncached turun dari **21,5 detik → 450,7 ms**, dan akses dari cache **9,0 ms**.
+- **`ReportManager` (`schema-v16`)**: kunci cache `farmasi/sisa-stok` & `farmasi/darurat-stok` dinormalkan ke `snapshot` dan `farmasi/vendor-bulanan` ke `year-YYYY` sehingga tidak di-query ulang saat filter tanggal berubah.
+- **`SupportOverviewService` (`v4`) & `SupportDashboardController` & `SupportOverviewDashboard.vue`**: mendukung respons JSON AJAX (`Accept: application/json`) dengan `AbortController`, `history.replaceState`, indikator status cache (`SimrsCache::activeStoreName()`), dan render grafik instan tanpa animasi blokir.
+- **`WarmAllDashboards` & `config/simrs.php`**: memperluas pre-warming `/penunjang` untuk `Hari Ini`, `Mingguan (7 Hari)`, `Bulan Ini`, serta `3/6/9 Bulan` (`--long-ranges`), dan menambahkan `farmasi:obat-per-poli` & `farmasi:obat-per-dokter` ke `warm_reports`.
+
+### Bukti Verifikasi
+
+- Benchmark live `/penunjang` Hari Ini: **21.527,6 ms → 450,7 ms** (uncached), **9,0 ms** (cached).
+- `npm run build` (`vite build`) lulus dalam `7.57s`.
+- `php vendor/bin/pint --test` pada seluruh 10 file PHP terkait lulus (`passed`).
+- `php artisan test --compact` pada 6 suite terkait (`SupportDashboardTest`, `SupportReportCatalogTest`, `PharmacyMedicineReportTest`, `PharmacyStockDetailTest`, `ReportCacheTest`, `UnifiedDashboardCacheTest`) lulus penuh: **23 passed (234 assertions)** dalam `31.49s`.

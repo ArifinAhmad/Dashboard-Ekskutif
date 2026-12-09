@@ -15,7 +15,7 @@ return [
     'cache_lock_seconds' => (int) env('SIMRS_CACHE_LOCK_SECONDS', 120),
     'cache_lock_wait' => (int) env('SIMRS_CACHE_LOCK_WAIT', 15),
     'cache_compress_threshold' => (int) env('SIMRS_CACHE_COMPRESS_THRESHOLD', 65536),
-    'warm_reports' => array_values(array_filter(array_map('trim', explode(',', env('SIMRS_WARM_REPORTS', 'pelayanan:rawat-jalan,pelayanan:igd,pelayanan:rawat-inap,pelayanan:laboratorium,pelayanan:radiologi,farmasi:sisa-stok,farmasi:darurat-stok,farmasi:kedaluwarsa,farmasi:pemberian-obat,kasir:dashboard-pendapatan,mutu:pelayanan-poli,mutu:pelayanan-ralan,mutu:pelayanan-apotek'))))),
+    'warm_reports' => array_values(array_filter(array_map('trim', explode(',', env('SIMRS_WARM_REPORTS', 'pelayanan:rawat-jalan,pelayanan:igd,pelayanan:rawat-inap,pelayanan:laboratorium,pelayanan:radiologi,farmasi:sisa-stok,farmasi:darurat-stok,farmasi:kedaluwarsa,farmasi:pemberian-obat,farmasi:obat-per-poli,farmasi:obat-per-dokter,kasir:dashboard-pendapatan,mutu:pelayanan-poli,mutu:pelayanan-ralan,mutu:pelayanan-apotek'))))),
     'report_cache_version' => env('SIMRS_REPORT_CACHE_VERSION', 'v2'),
     'report_cache_today_ttl' => (int) env('SIMRS_REPORT_CACHE_TODAY_TTL', 600),
     'report_cache_recent_ttl' => (int) env('SIMRS_REPORT_CACHE_RECENT_TTL', 900),

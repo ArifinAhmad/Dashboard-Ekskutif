@@ -13,53 +13,126 @@ const VueApexCharts = defineAsyncComponent(() => import("vue3-apexcharts"));
 const props = defineProps({
     from: String,
     to: String,
-    cards: Array,
-    topMedicines: Array,
+    cards: { type: Array, default: () => [] },
+    topMedicines: { type: Array, default: () => [] },
+    cache: { type: Object, default: () => ({ store: "file", hit: false, stale: false }) },
     showUrl: String,
 });
 const fromDate = ref(props.from);
 const toDate = ref(props.to);
+const cardsState = ref(props.cards || []);
+const topMedicinesState = ref(props.topMedicines || []);
+const cacheMeta = ref(props.cache || { store: "file", hit: false, stale: false });
+const loading = ref(false);
+const errorMessage = ref("");
+let activeController = null;
+
 const selected = ref(
     Math.max(
         0,
-        props.cards.findIndex((card) => card.available && card.topRows.length),
+        cardsState.value.findIndex((card) => card.available && card.topRows.length),
     ),
 );
 const available = computed(
-    () => props.cards.filter((card) => card.available).length,
+    () => cardsState.value.filter((card) => card.available).length,
 );
-const apply = (refresh = false) => {
+
+const cacheLabel = computed(() => {
+    const store = String(cacheMeta.value?.store || "cache").toLowerCase();
+    const engine = store === "redis" ? "Redis" : "Cache Lokal";
+    if (cacheMeta.value?.stale) return `${engine} · Refresh Latar`;
+    if (cacheMeta.value?.hit) return `${engine} · Instan`;
+    return `${engine} · Tersimpan`;
+});
+
+const apply = async (refresh = false) => {
     const params = new URLSearchParams({ from: fromDate.value, to: toDate.value });
     if (refresh) params.set("refresh", "1");
-    window.location.assign(`${props.showUrl}?${params}`);
+    const requestUrl = `${props.showUrl}?${params}`;
+
+    if (activeController) {
+        activeController.abort();
+    }
+    activeController = new AbortController();
+    loading.value = true;
+    errorMessage.value = "";
+
+    try {
+        const response = await fetch(requestUrl, {
+            headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
+            credentials: "same-origin",
+            signal: activeController.signal,
+        });
+        if (!response.ok) {
+            throw new Error(`Gagal memuat data (${response.status})`);
+        }
+        const data = await response.json();
+        fromDate.value = data.from || fromDate.value;
+        toDate.value = data.to || toDate.value;
+        cardsState.value = data.cards || [];
+        topMedicinesState.value = data.topMedicines || [];
+        cacheMeta.value = data.cache || { store: "file", hit: false, stale: false };
+
+        if (!cardsState.value[selected.value]) {
+            selected.value = Math.max(0, cardsState.value.findIndex((card) => card.available && card.topRows.length));
+        }
+
+        const cleanParams = new URLSearchParams({ from: fromDate.value, to: toDate.value });
+        window.history.replaceState({}, "", `${props.showUrl}?${cleanParams}`);
+    } catch (error) {
+        if (error?.name === "AbortError") {
+            return;
+        }
+        errorMessage.value = error?.message || "Gagal memuat data penunjang.";
+    } finally {
+        loading.value = false;
+    }
 };
+
 const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-const applyDayPreset = (days) => {
+const presetDates = (preset) => {
     const end = new Date();
-    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - days + 1);
-    fromDate.value = localDate(start);
-    toDate.value = localDate(end);
-    apply();
+    const endStr = localDate(end);
+    if (preset === "today") return [endStr, endStr];
+    if (preset === "week") {
+        const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 6);
+        return [localDate(start), endStr];
+    }
+    if (preset === "month") {
+        const start = new Date(end.getFullYear(), end.getMonth(), 1);
+        return [localDate(start), endStr];
+    }
+    const months = Number(preset);
+    const start = new Date(end.getFullYear(), end.getMonth() - months + 1, 1);
+    return [localDate(start), endStr];
+};
+const isPresetActive = (preset) => {
+    const [start, end] = presetDates(preset);
+    return fromDate.value === start && toDate.value === end;
+};
+const applyDayPreset = (days) => {
+    const [start, end] = presetDates(days === 1 ? "today" : "week");
+    fromDate.value = start;
+    toDate.value = end;
+    apply(false);
 };
 const applyCurrentMonthPreset = () => {
-    const end = new Date();
-    const start = new Date(end.getFullYear(), end.getMonth(), 1);
-    fromDate.value = localDate(start);
-    toDate.value = localDate(end);
-    apply();
+    const [start, end] = presetDates("month");
+    fromDate.value = start;
+    toDate.value = end;
+    apply(false);
 };
 const applyMonthPreset = (months) => {
-    const end = new Date();
-    const start = new Date(end.getFullYear(), end.getMonth() - months + 1, 1);
-    fromDate.value = localDate(start);
-    toDate.value = localDate(end);
-    apply();
+    const [start, end] = presetDates(months);
+    fromDate.value = start;
+    toDate.value = end;
+    apply(false);
 };
 const color = (index) =>
     ["#0d9488", "#f59e0b", "#f43f5e", "#2563eb", "#7c3aed", "#0891b2"][
         index % 6
     ];
-const active = computed(() => props.cards[selected.value] || null);
+const active = computed(() => cardsState.value[selected.value] || null);
 const activeKind = computed(() => active.value?.cardKind || "default");
 const isDefecta = computed(() => activeKind.value === "darurat-stok");
 const sortDirection = ref("desc");
@@ -78,7 +151,7 @@ const sortedActiveRows = computed(() => {
 });
 const sortedTopMedicines = computed(() => {
     const dir = medicineSortDirection.value === "asc" ? 1 : -1;
-    return [...(props.topMedicines || [])].sort(
+    return [...(topMedicinesState.value || [])].sort(
         (a, b) => (Number(a.value || 0) - Number(b.value || 0)) * dir || String(a.label || "").localeCompare(String(b.label || ""), "id"),
     );
 });
@@ -115,7 +188,7 @@ const chartSeries = computed(() => {
 
 const chartOptions = computed(() => {
     const base = {
-        chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: "inherit", foreColor: "#64748b", animations: { enabled: true, speed: 240, dynamicAnimation: { enabled: false } } },
+        chart: { toolbar: { show: false }, zoom: { enabled: false }, fontFamily: "inherit", foreColor: "#64748b", animations: { enabled: false } },
         xaxis: {
             categories: sortedActiveRows.value.map((row) => row.label),
             labels: { rotate: -35, trim: true, hideOverlappingLabels: true, style: { fontSize: "9px", colors: "#94a3b8" } },
@@ -194,7 +267,7 @@ const maximum = computed(() => {
     return Math.max(1, ...(active.value?.topRows || []).map((row) => Number(row.value || 0)));
 });
 const medicineMaximum = computed(() =>
-    Math.max(1, ...(props.topMedicines || []).map((row) => Number(row.value || 0))),
+    Math.max(1, ...(topMedicinesState.value || []).map((row) => Number(row.value || 0))),
 );
 </script>
 <template>
@@ -219,11 +292,14 @@ const medicineMaximum = computed(() =>
         <section
             class="space-y-3 rounded-2xl bg-white p-4 shadow-sm"
         >
-            <div class="flex flex-wrap gap-2">
-                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyDayPreset(1)">Hari Ini</button>
-                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyDayPreset(7)">Mingguan (7 Hari)</button>
-                <button type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyCurrentMonthPreset">Bulan Ini</button>
-                <button v-for="months in [3,6,9]" :key="months" type="button" class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" class="rounded-xl border px-3.5 py-2 text-xs font-bold transition" :class="isPresetActive('today') ? 'border-teal-600 bg-teal-600 text-white shadow-xs' : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700'" :disabled="loading" @click="applyDayPreset(1)">Hari Ini</button>
+                    <button type="button" class="rounded-xl border px-3.5 py-2 text-xs font-bold transition" :class="isPresetActive('week') ? 'border-teal-600 bg-teal-600 text-white shadow-xs' : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700'" :disabled="loading" @click="applyDayPreset(7)">Mingguan (7 Hari)</button>
+                    <button type="button" class="rounded-xl border px-3.5 py-2 text-xs font-bold transition" :class="isPresetActive('month') ? 'border-teal-600 bg-teal-600 text-white shadow-xs' : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700'" :disabled="loading" @click="applyCurrentMonthPreset">Bulan Ini</button>
+                    <button v-for="months in [3,6,9]" :key="months" type="button" class="rounded-xl border px-3.5 py-2 text-xs font-bold transition" :class="isPresetActive(months) ? 'border-teal-600 bg-teal-600 text-white shadow-xs' : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-teal-400 hover:bg-teal-50 hover:text-teal-700'" :disabled="loading" @click="applyMonthPreset(months)">{{ months }} Bulan</button>
+                </div>
+                <span class="rounded-xl border border-emerald-200/80 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-700">{{ cacheLabel }}</span>
             </div>
             <div class="flex flex-col gap-3 lg:flex-row lg:items-end">
             <label class="grid flex-1 gap-1 text-xs"
@@ -238,21 +314,24 @@ const medicineMaximum = computed(() =>
                     class="h-11 rounded-xl border px-3" /></label
             ><button
                 type="button"
-                class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 text-xs font-bold text-white"
+                class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 text-xs font-bold text-white disabled:opacity-60"
+                :disabled="loading"
                 @click="apply(false)"
             >
-                <CalendarDaysIcon class="h-4 w-4" />Tampilkan</button
+                <CalendarDaysIcon class="h-4 w-4" />{{ loading ? 'Memuat...' : 'Tampilkan' }}</button
             ><button
                 type="button"
-                class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white"
+                class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white disabled:opacity-60"
+                :disabled="loading"
                 @click="apply(true)"
             >
-                <ArrowPathIcon class="h-4 w-4" />Perbarui</button
+                <ArrowPathIcon class="h-4 w-4" :class="loading ? 'animate-spin' : ''" />Perbarui</button
             ><span
                 class="rounded-xl bg-teal-50 px-4 py-3 text-xs font-bold text-teal-700"
-                >{{ available }}/{{ cards.length }} sumber tersedia</span
+                >{{ available }}/{{ cardsState.length }} sumber tersedia</span
             >
             </div>
+            <p v-if="errorMessage" class="rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">{{ errorMessage }}</p>
         </section>
         <section class="overflow-hidden rounded-2xl bg-white shadow-sm">
             <header class="border-b border-slate-100 p-5">
@@ -268,7 +347,7 @@ const medicineMaximum = computed(() =>
                 </div>
                 <div class="mt-4 flex flex-wrap gap-2">
                     <button
-                        v-for="(card, index) in cards"
+                        v-for="(card, index) in cardsState"
                         :key="`${card.module}-${card.report}-tab`"
                         type="button"
                         class="rounded-xl px-4 py-2 text-xs font-bold transition"
@@ -279,6 +358,9 @@ const medicineMaximum = computed(() =>
                 </div>
             </header>
 
+            <div v-if="loading" class="m-5 h-80 animate-pulse rounded-xl bg-slate-100"></div>
+
+            <template v-else>
             <div v-if="active?.available && active?.summary?.length" class="grid gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2 xl:grid-cols-4">
                 <article v-for="item in active.summary" :key="item.label" class="rounded-xl bg-white p-3.5 shadow-xs">
                     <small class="block text-[10px] font-bold uppercase text-slate-400">{{ item.label }}</small>
@@ -335,6 +417,7 @@ const medicineMaximum = computed(() =>
                 </div>
             </div>
             <div v-else class="grid h-72 place-items-center p-6 text-center text-sm text-slate-400">Data belum tersedia untuk divisualisasikan.</div>
+            </template>
         </section>
         <section class="overflow-hidden rounded-2xl bg-white shadow-sm">
             <header class="flex flex-col gap-2 p-5 sm:flex-row sm:items-end sm:justify-between">
@@ -344,7 +427,7 @@ const medicineMaximum = computed(() =>
                         <button type="button" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition" :class="medicineSortDirection === 'desc' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'" @click="medicineSortDirection = 'desc'"><BarsArrowDownIcon class="h-3.5 w-3.5" />DESC</button>
                         <button type="button" class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold transition" :class="medicineSortDirection === 'asc' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'" @click="medicineSortDirection = 'asc'"><BarsArrowUpIcon class="h-3.5 w-3.5" />ASC</button>
                     </div>
-                    <a :href="cards.find(card => card.report === 'pemberian-obat')?.href" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-teal-700">Buka Laporan <ArrowRightIcon class="h-4 w-4" /></a>
+                    <a :href="cardsState.find(card => card.report === 'pemberian-obat')?.href" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-teal-700">Buka Laporan <ArrowRightIcon class="h-4 w-4" /></a>
                 </div>
             </header>
             <div v-if="sortedTopMedicines.length" class="divide-y divide-slate-100">
