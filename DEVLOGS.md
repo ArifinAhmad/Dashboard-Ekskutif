@@ -340,3 +340,38 @@ Menyeragamkan pola caching cepat seperti pada Dashboard Utama ke seluruh dashboa
 
 - `php vendor/bin/pint --test` pada seluruh 17 file PHP terkait lulus (`passed`).
 - `php artisan test --compact` pada 11 suite terkait (termasuk `UnifiedDashboardCacheTest`) lulus penuh: **51 passed (408 assertions)**.
+
+## 2026-12-09 - Optimasi Query & Pre-Warming Dashboard Rawat Jalan (3, 6, dan 9 Bulan)
+
+### Akar Masalah
+
+Pada rentang 3, 6, dan 9 bulan di Dashboard Rawat Jalan (`ServiceVolumeReport`), terdapat 5 bottleneck SQL utama: (1) 4 full-scan duplikat `reg_periksa` untuk Cara Bayar, Dokter, Poliklinik, dan Bulanan; (2) `topBillingActions` menggabungkan `rawat_jl_dr/pr/drpr` tanpa filter tanggal `x.tgl_perawatan`; (3) `generalOutpatientRevenue` memindai seluruh baris `detail_periksa_lab` sebelum menyaring pasien umum (`kd_pj`); (4) `COUNT(DISTINCT)` berulang pada PK unik di demografi, diagnosa, prosedur, dan `referensi_mobilejkn_bpjs_taskid`; serta (5) preset 3/6/9 bulan belum ikut dihangatkan oleh `simrs:warm-all`.
+
+### Perbaikan
+
+- `ServiceVolumeReport.php`: menurunkan Cara Bayar, Dokter, Poliklinik, dan Bulanan di memori (21 → 17 query), memperbaiki `GROUP BY r.tgl_registrasi`, menambahkan filter `x.tgl_perawatan` pada `rawat_jl_*`, mendorong join dari `reg_periksa` pada `generalOutpatientRevenue` / `diagnosa_pasien` / `prosedur_pasien`, dan mengganti `COUNT(DISTINCT)` pada PK unik menjadi `COUNT(*)` / `SUM(CASE ...)`.
+- `ReportManager.php`: menaikkan cache schema ke `schema-v15` dan TTL multi-bulan (`>= 60 hari`) menjadi 1800 detik (SWR stale 7200 detik).
+- `WarmAllDashboards.php` & `routes/console.php`: menambahkan flag `--long-ranges` untuk menghangatkan preset 3, 6, dan 9 bulan pada Dashboard Utama & Pelayanan setiap 10 menit.
+
+### Bukti Verifikasi
+
+- `php vendor/bin/pint --test` pada seluruh 10 file PHP terkait lulus (`passed`).
+- `php artisan test --compact` pada 8 suite terkait lulus penuh: **17 passed (190 assertions)** dalam `3.60s`.
+
+## 2026-12-09 - Default Hari Ini & Penyesuaian Redis Dashboard Penunjang dan Dashboard Pendapatan
+
+### Konteks
+
+Dashboard Penunjang (`/penunjang`) sebelumnya memuat default 30 hari terakhir (12 tab laporan sekaligus) dan kunci Redis terkompilasinya belum ikut dihangatkan oleh `simrs:warm-all`, sedangkan Dashboard Pendapatan (`/laporan/kasir/dashboard-pendapatan`) masih menjalankan 2 query `UNION ALL` besar meski hanya membuka 1 hari (`Hari Ini`) serta belum ikut dihangatkan untuk rentang 3/6/9 bulan.
+
+### Perbaikan
+
+- **`SupportOverviewService` & `SupportDashboardController`**: mengubah default `$from` pada `/penunjang` dari `subDays(29)` menjadi `CarbonImmutable::today()`, memindahkan builder 12-tab + Redis SWR (`simrs:support-overview:v3:rev-*:p*:s*:{from}:{to}`, revisi delta `farmasi` + `pelayanan`, TTL multi-bulan `>= 60 hari`) ke `SupportOverviewService` agar berbagi kunci cache identik dengan `simrs:warm-all`, serta menambahkan tombol **Perbarui** (`?refresh=1`) di `SupportOverviewDashboard.vue`.
+- **`CashierReport` & `ReportController`**: mempertahankan default **Hari Ini** (`today` s/d `today`) pada `kasir/dashboard-pendapatan` dan memangkas query kedua pada rentang 1 hari (`$from->isSameDay($to)`) dengan menurunkan titik tren harian langsung di PHP dari hasil `$methods` (2 query → 1 query).
+- **`WarmAllDashboards` (`simrs:warm-all`)**: menambahkan sesi pre-warming khusus **Dashboard Penunjang** (`Hari Ini` untuk kombinasi izin `farmasi+pelayanan` dan `farmasi`) serta menambahkan `kasir:dashboard-pendapatan` ke pre-warming `--long-ranges` (3, 6, 9 bulan) selain **Hari Ini**.
+
+### Bukti Verifikasi
+
+- `npm run build` (`vite build`) lulus dalam `5.78s`.
+- `php vendor/bin/pint --test` pada seluruh 6 file PHP terkait lulus (`passed`).
+- `php artisan test --compact` pada 5 suite terkait (`SupportDashboardTest`, `ReportDateFilterTest`, `CashierPaymentMethodReportTest`, `CashierPaymentMethodChartTest`, `UnifiedDashboardCacheTest`) lulus penuh: **13 passed (112 assertions)** dalam `18.32s`.

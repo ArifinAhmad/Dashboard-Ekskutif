@@ -14,7 +14,7 @@ class OutpatientReportContractTest extends TestCase
     public function test_outpatient_report_contains_all_legacy_sections(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(21)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'referensi_mobilejkn_bpjs_taskid')) {
                     return collect([(object) ['task_id' => '3', 'total' => 6, 'mjkn' => 4, 'non_mjkn' => 2]]);
                 }
@@ -46,6 +46,7 @@ class OutpatientReportContractTest extends TestCase
             'Pelayanan Per Poli',
             'Pelayanan Per Perujuk',
             'Pelayanan Per Tanggal',
+            'Pelayanan Per Minggu',
             'Pelayanan Per Bulan',
             'Pelayanan Per Dokter Poli',
             'Pelayanan Pasien Baru & Lama Per Poli',

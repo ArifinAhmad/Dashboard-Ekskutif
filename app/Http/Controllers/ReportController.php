@@ -25,7 +25,8 @@ class ReportController extends Controller
 
         $today = CarbonImmutable::today();
         $summaryCardReport = $module === 'pelayanan' && in_array($report, ['rawat-jalan', 'rawat-inap', 'igd'], true);
-        $from = CarbonImmutable::parse($request->validated('from', $summaryCardReport ? $today->subDays(29)->toDateString() : $today->toDateString()));
+        $defaultThirtyDays = $module === 'pelayanan' && in_array($report, ['rawat-inap', 'igd'], true);
+        $from = CarbonImmutable::parse($request->validated('from', $defaultThirtyDays ? $today->subDays(29)->toDateString() : $today->toDateString()));
         $to = CarbonImmutable::parse($request->validated('to', $today->toDateString()));
         abort_if($from->diffInDays($to) > config('simrs.date_range_max_days'), 422, 'Rentang tanggal terlalu besar.');
 

@@ -51,42 +51,53 @@ class CashierReport
             $dates
         );
 
-        $monthly = $from->diffInDays($to) > 62;
-        $sortFormat = $monthly ? '%Y-%m' : '%Y-%m-%d';
-        $labelFormat = $monthly ? '%m-%Y' : '%d-%m-%Y';
-
-        $trend = $this->simrs->select(
-            "SELECT x.periode,
-                SUM(x.rawat_jalan) AS rawat_jalan,
-                SUM(x.rawat_inap) AS rawat_inap,
-                SUM(x.total) AS total
-            FROM (
-                SELECT DATE_FORMAT(n.tanggal, '{$sortFormat}') AS periode_sort, DATE_FORMAT(n.tanggal, '{$labelFormat}') AS periode,
-                    SUM(d.besar_bayar) AS rawat_jalan, 0 AS rawat_inap, SUM(d.besar_bayar) AS total
-                FROM detail_nota_jalan d
-                INNER JOIN nota_jalan n ON n.no_rawat = d.no_rawat
-                INNER JOIN reg_periksa r ON r.no_rawat = d.no_rawat
-                INNER JOIN penjab pj ON pj.kd_pj = r.kd_pj
-                WHERE n.tanggal >= ? AND n.tanggal < ? AND {$nonBpjs}
-                GROUP BY periode_sort, periode
-                UNION ALL
-                SELECT DATE_FORMAT(n.tanggal, '{$sortFormat}'), DATE_FORMAT(n.tanggal, '{$labelFormat}'),
-                    0, SUM(d.besar_bayar), SUM(d.besar_bayar)
-                FROM detail_nota_inap d
-                INNER JOIN nota_inap n ON n.no_rawat = d.no_rawat
-                INNER JOIN reg_periksa r ON r.no_rawat = d.no_rawat
-                INNER JOIN penjab pj ON pj.kd_pj = r.kd_pj
-                WHERE n.tanggal >= ? AND n.tanggal < ? AND {$nonBpjs}
-                GROUP BY DATE_FORMAT(n.tanggal, '{$sortFormat}'), DATE_FORMAT(n.tanggal, '{$labelFormat}')
-            ) x
-            GROUP BY x.periode_sort, x.periode
-            ORDER BY x.periode_sort",
-            $dates
-        );
-
         $totalRevenue = (float) $methods->sum('total');
         $totalOutpatient = (float) $methods->sum('rawat_jalan');
         $totalInpatient = (float) $methods->sum('rawat_inap');
+
+        $monthly = $from->diffInDays($to) > 62;
+        if ($from->isSameDay($to)) {
+            $trend = $totalRevenue > 0
+                ? collect([(object) [
+                    'periode' => $from->format('d-m-Y'),
+                    'rawat_jalan' => $totalOutpatient,
+                    'rawat_inap' => $totalInpatient,
+                    'total' => $totalRevenue,
+                ]])
+                : collect();
+        } else {
+            $sortFormat = $monthly ? '%Y-%m' : '%Y-%m-%d';
+            $labelFormat = $monthly ? '%m-%Y' : '%d-%m-%Y';
+
+            $trend = $this->simrs->select(
+                "SELECT x.periode,
+                    SUM(x.rawat_jalan) AS rawat_jalan,
+                    SUM(x.rawat_inap) AS rawat_inap,
+                    SUM(x.total) AS total
+                FROM (
+                    SELECT DATE_FORMAT(n.tanggal, '{$sortFormat}') AS periode_sort, DATE_FORMAT(n.tanggal, '{$labelFormat}') AS periode,
+                        SUM(d.besar_bayar) AS rawat_jalan, 0 AS rawat_inap, SUM(d.besar_bayar) AS total
+                    FROM detail_nota_jalan d
+                    INNER JOIN nota_jalan n ON n.no_rawat = d.no_rawat
+                    INNER JOIN reg_periksa r ON r.no_rawat = d.no_rawat
+                    INNER JOIN penjab pj ON pj.kd_pj = r.kd_pj
+                    WHERE n.tanggal >= ? AND n.tanggal < ? AND {$nonBpjs}
+                    GROUP BY periode_sort, periode
+                    UNION ALL
+                    SELECT DATE_FORMAT(n.tanggal, '{$sortFormat}'), DATE_FORMAT(n.tanggal, '{$labelFormat}'),
+                        0, SUM(d.besar_bayar), SUM(d.besar_bayar)
+                    FROM detail_nota_inap d
+                    INNER JOIN nota_inap n ON n.no_rawat = d.no_rawat
+                    INNER JOIN reg_periksa r ON r.no_rawat = d.no_rawat
+                    INNER JOIN penjab pj ON pj.kd_pj = r.kd_pj
+                    WHERE n.tanggal >= ? AND n.tanggal < ? AND {$nonBpjs}
+                    GROUP BY DATE_FORMAT(n.tanggal, '{$sortFormat}'), DATE_FORMAT(n.tanggal, '{$labelFormat}')
+                ) x
+                GROUP BY x.periode_sort, x.periode
+                ORDER BY x.periode_sort",
+                $dates
+            );
+        }
 
         return [
             'summary' => [

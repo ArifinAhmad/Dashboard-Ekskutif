@@ -34,7 +34,7 @@ class ReportManager
 
             return $cached;
         }
-        $ttl = $this->ttl($to);
+        $ttl = $this->ttl($from, $to);
         $staleTtl = max($ttl * 4, (int) config('simrs.cache_stale_ttl', 3600));
         [$result, $hit, $stale] = $this->cache->rememberStaleWhileRevalidate($key, $ttl, $staleTtl, function () use ($module, $report, $from, $to, $ttl): array {
             $result = $this->resolve($module, $report, $from, $to);
@@ -87,7 +87,7 @@ class ReportManager
         $revisionTag = $this->revisionTag($module, $to);
 
         return implode(':', [
-            'simrs', 'report', 'schema-v14', config('simrs.report_cache_version'), $revisionTag,
+            'simrs', 'report', 'schema-v15', config('simrs.report_cache_version'), $revisionTag,
             $module, $report, $from->toDateString(), $to->toDateString(),
         ]);
     }
@@ -106,9 +106,12 @@ class ReportManager
         return "rev-{$revision}";
     }
 
-    private function ttl(CarbonImmutable $to): int
+    private function ttl(CarbonImmutable $from, CarbonImmutable $to): int
     {
         $today = CarbonImmutable::today(config('app.timezone'));
+        if ($from->diffInDays($to) >= 60) {
+            return max(1800, (int) config('simrs.report_cache_recent_ttl', 900));
+        }
         if ($to->greaterThanOrEqualTo($today)) {
             return config('simrs.report_cache_today_ttl');
         }

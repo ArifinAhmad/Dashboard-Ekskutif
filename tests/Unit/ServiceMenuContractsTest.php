@@ -17,7 +17,7 @@ class ServiceMenuContractsTest extends TestCase
 
         $this->assertSame([
             'Pelayanan Per Cara Bayar', 'Pelayanan Per Dokter', 'Pelayanan Per Perujuk',
-            'Pelayanan Per Tanggal', 'Pelayanan Per Bulan', 'Pasien Baru Per Tanggal',
+            'Pelayanan Per Tanggal', 'Pelayanan Per Minggu', 'Pelayanan Per Bulan', 'Pasien Baru Per Tanggal',
             'Pasien Baru Per Bulan', 'Pasien Lama Per Tanggal', 'Pasien Lama Per Bulan',
             'Status Pelayanan Pasien',
         ], collect($report['sections'])->pluck('title')->all());
@@ -28,13 +28,13 @@ class ServiceMenuContractsTest extends TestCase
         $report = $this->reportWithQueries(22)->get('rawat-inap', $this->date(), $this->date());
         $titles = collect($report['sections'])->pluck('title');
 
-        $this->assertCount(30, $titles);
+        $this->assertCount(32, $titles);
         $this->assertContains('Kelompok Umur Pasien Rawat Inap', $titles);
         $this->assertContains('Geografis Pasien Rawat Inap', $titles);
         $this->assertSame('Ketersediaan Tempat Tidur Per Bangsal', $titles->first());
         $this->assertSame('Ketersediaan Tempat Tidur Per Kelas', $titles->get(1));
-        $this->assertCount(12, $titles->filter(fn ($title) => str_starts_with($title, 'Tanggal Masuk')));
-        $this->assertCount(12, $titles->filter(fn ($title) => str_starts_with($title, 'Tanggal Pulang')));
+        $this->assertCount(13, $titles->filter(fn ($title) => str_starts_with($title, 'Tanggal Masuk')));
+        $this->assertCount(13, $titles->filter(fn ($title) => str_starts_with($title, 'Tanggal Pulang')));
     }
 
     public function test_laboratory_and_radiology_contain_all_legacy_sections(): void

@@ -124,7 +124,7 @@ class UnifiedDashboardCacheTest extends TestCase
             $mock->shouldReceive('statistics')->times(4)->andReturn(['series' => collect(), 'summary' => []]);
         });
         $this->mock(ReportManager::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('get')->times(3)->andReturn(['summary' => [], 'sections' => []]);
+            $mock->shouldReceive('get')->times(4)->andReturn(['summary' => [], 'sections' => []]);
         });
 
         $this->artisan('simrs:warm-all --date=2026-12-09 --reports=pelayanan:rawat-jalan,farmasi:sisa-stok')

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, ref } from "vue";
 import {
+    ArrowPathIcon,
     ArrowRightIcon,
     BarsArrowDownIcon,
     BarsArrowUpIcon,
@@ -27,10 +28,10 @@ const selected = ref(
 const available = computed(
     () => props.cards.filter((card) => card.available).length,
 );
-const apply = () => {
-    window.location.assign(
-        `${props.showUrl}?from=${fromDate.value}&to=${toDate.value}`,
-    );
+const apply = (refresh = false) => {
+    const params = new URLSearchParams({ from: fromDate.value, to: toDate.value });
+    if (refresh) params.set("refresh", "1");
+    window.location.assign(`${props.showUrl}?${params}`);
 };
 const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const applyDayPreset = (days) => {
@@ -236,10 +237,17 @@ const medicineMaximum = computed(() =>
                     type="date"
                     class="h-11 rounded-xl border px-3" /></label
             ><button
+                type="button"
                 class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 text-xs font-bold text-white"
-                @click="apply"
+                @click="apply(false)"
             >
                 <CalendarDaysIcon class="h-4 w-4" />Tampilkan</button
+            ><button
+                type="button"
+                class="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white"
+                @click="apply(true)"
+            >
+                <ArrowPathIcon class="h-4 w-4" />Perbarui</button
             ><span
                 class="rounded-xl bg-teal-50 px-4 py-3 text-xs font-bold text-teal-700"
                 >{{ available }}/{{ cards.length }} sumber tersedia</span

@@ -13,7 +13,7 @@ Schedule::command('cache:sync-incremental')
     ->withoutOverlapping(9)
     ->onOneServer();
 
-Schedule::command('simrs:warm-all')
+Schedule::command('simrs:warm-all --long-ranges')
     ->everyTenMinutes()
     ->withoutOverlapping(15)
     ->onOneServer();

@@ -14,7 +14,7 @@ class ReferrerCategoryReportTest extends TestCase
     public function test_outpatient_referrers_are_grouped_into_facility_categories(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(21)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, "THEN 'Rumah Sakit'")) {
                     $this->assertStringContainsString("THEN 'Dokter Praktek'", $query);
                     $this->assertStringContainsString("THEN 'Klinik'", $query);

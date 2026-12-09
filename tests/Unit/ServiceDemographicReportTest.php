@@ -14,11 +14,11 @@ class ServiceDemographicReportTest extends TestCase
     public function test_outpatient_demographics_use_unique_visits_event_age_and_non_cancelled_outpatient_scope(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(21)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'Kelompok Umur') || str_contains($query, 'TIMESTAMPDIFF')) {
                     $this->assertStringContainsString("r.status_lanjut='Ralan'", $query);
                     $this->assertStringContainsString("r.stts<>'Batal'", $query);
-                    $this->assertStringContainsString('COUNT(DISTINCT r.no_rawat)', $query);
+                    $this->assertStringContainsString('COUNT(*) total', $query);
                     $this->assertStringContainsString('r.tgl_registrasi', $query);
                 }
                 if (str_contains($query, "status_poli = 'Baru'")) {
@@ -58,10 +58,10 @@ class ServiceDemographicReportTest extends TestCase
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
             $mock->shouldReceive('select')->times(22)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'first_stay')) {
-                    $this->assertStringContainsString('MIN(TIMESTAMP(tgl_masuk,jam_masuk))', $query);
+                    $this->assertStringContainsString('MIN(tgl_masuk)', $query);
                     $this->assertStringContainsString("bg.kd_bangsal NOT IN ('IGD','IGDP')", $query);
                     $this->assertStringContainsString('COUNT(DISTINCT ki.no_rawat)', $query);
-                    $this->assertLessThan(strpos($query, ' WHERE first_stay'), strpos($query, 'LEFT JOIN kabupaten'));
+                    $this->assertStringContainsString('WHERE tgl_masuk >= ? AND tgl_masuk < ?', $query);
                 }
                 if (str_contains($query, 'COUNT(k.kd_kamar) AS total')) {
                     $this->assertStringContainsString("b.kd_bangsal NOT IN ('IGD','IGDP')", $query);

@@ -15,7 +15,7 @@ class OutpatientMjknReportTest extends TestCase
     public function test_outpatient_report_computes_mjkn_usage_and_bridging_task_ids(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(21)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'referensi_mobilejkn_bpjs_taskid')) {
                     return collect([
                         (object) ['task_id' => '3', 'total' => 12, 'mjkn' => 8, 'non_mjkn' => 4],
@@ -64,7 +64,7 @@ class OutpatientMjknReportTest extends TestCase
     public function test_outpatient_report_degrades_gracefully_when_mjkn_tables_are_unavailable(): void
     {
         $this->mock(ReadOnlySimrs::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('select')->times(21)->andReturnUsing(function (string $query): Collection {
+            $mock->shouldReceive('select')->times(17)->andReturnUsing(function (string $query): Collection {
                 if (str_contains($query, 'referensi_mobilejkn_bpjs')) {
                     throw new RuntimeException('Table referensi_mobilejkn_bpjs does not exist');
                 }

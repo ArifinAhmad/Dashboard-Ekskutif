@@ -6,7 +6,9 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Simrs\ReportManager;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Mockery\MockInterface;
 use Tests\TestCase;
 
@@ -121,5 +123,43 @@ class SupportDashboardTest extends TestCase
         $this->assertSame('danger', $darurat['topRows'][0]['statusTone']);
         $this->assertSame('Amoxicillin 500mg', $darurat['topRows'][1]['label']);
         $this->assertSame('Di Bawah Minimal', $darurat['topRows'][1]['status']);
+    }
+
+    public function test_support_dashboard_defaults_to_today_and_serves_subsequent_requests_from_cache(): void
+    {
+        config(['simrs.cache_store' => 'array', 'simrs.cache_fallback_store' => 'array']);
+        Cache::store('array')->flush();
+        CarbonImmutable::setTestNow('2026-12-09 08:30:00');
+
+        $user = User::factory()->create();
+        $permission = Permission::query()->create(['name' => 'pharmacy.view', 'label' => 'Farmasi']);
+        $role = Role::query()->create(['name' => 'farmasi-today', 'label' => 'Farmasi']);
+        $role->permissions()->attach($permission);
+        $user->roles()->attach($role);
+
+        $expectedCalls = count(config('reports.farmasi.reports'));
+        $this->mock(ReportManager::class, fn (MockInterface $mock) => $mock->shouldReceive('get')
+            ->times($expectedCalls)
+            ->withArgs(fn ($module, $report, $from, $to) => $from->toDateString() === '2026-12-09' && $to->toDateString() === '2026-12-09')
+            ->andReturn([
+                'summary' => ['Jumlah' => 1],
+                'sections' => [[
+                    'title' => 'Top Data',
+                    'columns' => ['label' => 'Kategori', 'total' => 'Jumlah'],
+                    'formats' => ['total' => 'number'],
+                    'rows' => collect([(object) ['label' => 'Data A', 'total' => 10]]),
+                ]],
+            ]));
+
+        // First request populates cache with today's range
+        $this->actingAs($user)->get('/penunjang')->assertOk()
+            ->assertSee('"from":"2026-12-09"', false)
+            ->assertSee('"to":"2026-12-09"', false);
+
+        // Second request hits Redis/SWR cache (0 additional ReportManager calls)
+        $this->actingAs($user)->get('/penunjang')->assertOk()
+            ->assertSee('"from":"2026-12-09"', false);
+
+        CarbonImmutable::setTestNow();
     }
 }
