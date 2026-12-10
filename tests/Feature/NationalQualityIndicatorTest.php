@@ -30,7 +30,7 @@ class NationalQualityIndicatorTest extends TestCase
             $role->permissions->pluck('name')->all(),
         );
         $this->assertFalse($role->permissions->contains('name', 'admin.manage'));
-        $this->assertDatabaseCount('roles', 8);
+        $this->assertDatabaseCount('roles', 10);
     }
 
     public function test_sub_admin_quality_can_create_update_and_delete_indicator_with_audit(): void

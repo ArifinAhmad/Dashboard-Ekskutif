@@ -16,7 +16,10 @@ class SidebarNavigationTest extends TestCase
     {
         $user = User::factory()->create();
         $permissions = collect(config('reports'))
-            ->pluck('permission')
+            ->flatMap(fn (array $module) => collect($module['reports'] ?? [])
+                ->pluck('permission')
+                ->filter()
+                ->push($module['permission']))
             ->push('dashboard.view', 'admin.manage')
             ->unique()
             ->map(fn (string $name) => Permission::query()->create(['name' => $name, 'label' => $name]));
@@ -50,10 +53,11 @@ class SidebarNavigationTest extends TestCase
             ->get('/laporan/pelayanan/rawat-jalan')
             ->assertOk();
         $shell = $this->shellPayload($response->getContent());
-        $this->assertSame(['Pelayanan', 'Penunjang'], collect($shell['groups'])->pluck('label')->all());
+        $this->assertSame(['Pelayanan'], collect($shell['groups'])->pluck('label')->all());
         $items = collect($shell['groups'])->flatMap(fn ($group) => $group['items']);
         $this->assertTrue($items->contains('href', route('reports.show', ['pelayanan', 'rawat-jalan'])));
-        $this->assertTrue($items->contains('href', route('reports.show', ['pelayanan', 'laboratorium'])));
+        $this->assertTrue($items->contains('href', route('reports.show', ['pelayanan', 'radiologi'])));
+        $this->assertFalse($items->contains('href', route('reports.show', ['pelayanan', 'laboratorium'])));
         $this->assertFalse($items->contains('href', route('reports.show', ['farmasi', 'sisa-stok'])));
     }
 

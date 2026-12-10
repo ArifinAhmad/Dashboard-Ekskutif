@@ -25,7 +25,7 @@ class VueFrontendContractTest extends TestCase
 
         $this->assertSame($user->name, $shell['user']['name']);
         $this->assertTrue($shell['dashboard']['visible']);
-        $this->assertEqualsCanonicalizing(['Pelayanan', 'Penunjang'], collect($shell['groups'])->pluck('label')->all());
+        $this->assertEqualsCanonicalizing(['Pelayanan'], collect($shell['groups'])->pluck('label')->all());
         $this->assertEmpty($shell['administration']);
         $this->assertArrayHasKey('csrfToken', $shell);
     }

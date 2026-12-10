@@ -12,7 +12,7 @@ class FrontendContext
         $groups = collect(config('navigation'))->map(function (array $group, string $groupKey) use ($request, $user) {
             $items = collect($group['modules'])->flatMap(function (array $selection, string $moduleKey) use ($request, $user) {
                 $module = config("reports.{$moduleKey}");
-                if (! $module || ! $user->hasPermission($module['permission'])) {
+                if (! $module) {
                     return [];
                 }
 
@@ -24,7 +24,9 @@ class FrontendContext
                     $reports = $reports->except($selection['except']);
                 }
 
-                return $reports->map(fn (array $report, string $reportKey) => [
+                return $reports->filter(function (array $report) use ($module, $user): bool {
+                    return $user->hasPermission($report['permission'] ?? $module['permission']);
+                })->map(fn (array $report, string $reportKey) => [
                     'label' => $report['label'],
                     'module' => $moduleKey,
                     'moduleLabel' => $module['label'],
@@ -34,7 +36,7 @@ class FrontendContext
                 ])->values();
             })->values();
 
-            if ($groupKey === 'penunjang' && ($user->hasPermission('pharmacy.view') || $user->hasPermission('service.view'))) {
+            if ($groupKey === 'penunjang' && ($user->hasPermission('pharmacy.view') || $user->hasPermission('support.view'))) {
                 $items->prepend([
                     'label' => 'Dashboard Penunjang',
                     'module' => 'support',

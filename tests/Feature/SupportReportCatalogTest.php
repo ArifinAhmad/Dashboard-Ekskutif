@@ -52,7 +52,7 @@ class SupportReportCatalogTest extends TestCase
 
     public function test_remaining_support_reports_render_vue_dashboard_payload(): void
     {
-        $user = $this->userWithPermissions(['service.view', 'pharmacy.view', 'logistics.view']);
+        $user = $this->userWithPermissions(['service.view', 'support.view', 'pharmacy.view', 'logistics.view']);
         $reports = [
             ['pelayanan', 'laboratorium'],
             ['pelayanan', 'radiologi'],
@@ -126,7 +126,7 @@ class SupportReportCatalogTest extends TestCase
 
     public function test_support_navigation_includes_module_context_for_repeated_labels(): void
     {
-        $user = $this->userWithPermissions(['dashboard.view', 'service.view', 'pharmacy.view', 'logistics.view']);
+        $user = $this->userWithPermissions(['dashboard.view', 'support.view', 'pharmacy.view', 'logistics.view']);
         $html = $this->actingAs($user)->get('/dashboard')->assertOk()->getContent();
         preg_match('/<script type="application\/json" data-frontend-shell>(.*?)<\/script>/s', $html, $matches);
         $shell = json_decode($matches[1] ?? '{}', true, flags: JSON_THROW_ON_ERROR);

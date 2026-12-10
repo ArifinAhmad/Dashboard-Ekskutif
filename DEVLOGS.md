@@ -516,3 +516,24 @@ Verifikasi terhadap 197.315 baris `reg_periksa` (2025–2026) memastikan selisih
 - **`npm run build` (`vite build`)**: lulus dalam `26.97s` (`ServiceReportDashboard-CavYIId7.js`).
 - **`php vendor/bin/pint --test`** (11 file PHP terkait): lulus (`passed`).
 - **`php artisan test --compact`** (10 suite terkait Rawat Jalan, Cache, & Endpoint JSON): **23 passed (306 assertions)** dalam `1.35s`.
+
+## 2026-12-10 - Penyesuaian Hak Akses RBAC Role Direktur, Penunjang, dan Pelayanan
+
+### Perubahan & Keputusan Desain
+
+- **Pemisahan Hak Akses Pelayanan vs Penunjang**: sebelumnya `laboratorium` (`/laporan/pelayanan/laboratorium`) dan `/penunjang` bergantung pada `service.view`, sehingga user dengan role `pelayanan` ikut melihat grup **Penunjang** di sidebar (dan `pelayanan` juga membawa `quality.view`), sementara role `penunjang` belum tersedia di `RbacSeeder`.
+- **`database/seeders/RbacSeeder.php`**:
+  - Menambahkan permission `support.view` (`Lihat penunjang`) yang disinkronkan ke `super-admin`, `direktur`, `direksi`, `penunjang`, dan `auditor`.
+  - Memperbarui role `direktur` & `direksi` agar memiliki semua permission kecuali `quality-indicator.manage` dan `innovation.manage`.
+  - Menambahkan role `penunjang` (`dashboard.view`, `support.view`, `pharmacy.view`, `report.export`).
+  - Memperbarui role `pelayanan` menjadi `['dashboard.view', 'service.view', 'report.export']`.
+- **`config/reports.php`, `app/Services/FrontendContext.php`, `app/Http/Controllers/ReportController.php`, & `app/Http/Controllers/SupportDashboardController.php`**:
+  - Menetapkan `'permission' => 'support.view'` pada laporan `pelayanan.reports.laboratorium`.
+  - Memperbarui filter menu sidebar & otorisasi `ReportController` untuk membaca `$reportConfig['permission'] ?? $moduleConfig['permission']`.
+  - Memperbarui akses **Dashboard Penunjang** (`/penunjang`) di `FrontendContext` dan `SupportDashboardController` agar memeriksa `pharmacy.view || support.view` (bukan lagi `service.view`).
+
+### Bukti Verifikasi
+
+- `php artisan db:seed --class=RbacSeeder --force`: menyinkronkan 10 role & 12 permission ke database lokal.
+- `php vendor/bin/pint --test` pada seluruh file yang diubah: `passed`.
+- `php artisan test --compact` (seluruh suite proyek termasuk 3 test RBAC baru di `AuthorizationTest`): **186 passed (1539 assertions)** dalam `52.57s`.

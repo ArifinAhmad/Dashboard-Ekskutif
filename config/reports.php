@@ -8,7 +8,7 @@ return [
             'rawat-jalan' => ['label' => 'Rawat Jalan', 'implemented' => true, 'presentation' => 'chart', 'hide_heading' => true],
             'igd' => ['label' => 'Gawat Darurat', 'implemented' => true, 'presentation' => 'chart', 'hide_heading' => true],
             'rawat-inap' => ['label' => 'Rawat Inap', 'implemented' => true, 'presentation' => 'chart', 'hide_heading' => true],
-            'laboratorium' => ['label' => 'Laboratorium', 'implemented' => true],
+            'laboratorium' => ['label' => 'Laboratorium', 'implemented' => true, 'permission' => 'support.view'],
             'radiologi' => ['label' => 'Radiologi', 'implemented' => true],
         ],
     ],

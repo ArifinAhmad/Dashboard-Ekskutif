@@ -22,7 +22,7 @@ class ReportController extends Controller
     public function show(ReportFilterRequest $request, string $module, string $report, ReadOnlySimrs $simrs, ReportManager $reports, AuditService $audit): Response|JsonResponse
     {
         [$moduleConfig, $reportConfig] = $this->configuration($module, $report);
-        abort_unless($request->user()->hasPermission($moduleConfig['permission']), 403);
+        abort_unless($request->user()->hasPermission($this->reportPermission($moduleConfig, $reportConfig)), 403);
 
         $today = CarbonImmutable::today();
         $summaryCardReport = $module === 'pelayanan' && in_array($report, ['rawat-jalan', 'rawat-inap', 'igd'], true);
@@ -110,7 +110,7 @@ class ReportController extends Controller
     public function export(ReportFilterRequest $request, string $module, string $report, ReadOnlySimrs $simrs, ReportManager $reports, AuditService $audit, ReportExcelService $excel): StreamedResponse
     {
         [$moduleConfig, $reportConfig] = $this->configuration($module, $report);
-        abort_unless($request->user()->hasPermission($moduleConfig['permission']) && $request->user()->hasPermission('report.export'), 403);
+        abort_unless($request->user()->hasPermission($this->reportPermission($moduleConfig, $reportConfig)) && $request->user()->hasPermission('report.export'), 403);
         abort_unless($reportConfig['implemented'] ?? false, 503);
         abort_if(($reportConfig['export'] ?? true) === false, 404);
         $today = now()->toDateString();
@@ -136,7 +136,7 @@ class ReportController extends Controller
     public function exportPdf(ReportFilterRequest $request, string $module, string $report, ReadOnlySimrs $simrs, ReportManager $reports, AuditService $audit, BrandingService $branding): Response
     {
         [$moduleConfig, $reportConfig] = $this->configuration($module, $report);
-        abort_unless($request->user()->hasPermission($moduleConfig['permission']) && $request->user()->hasPermission('report.export'), 403);
+        abort_unless($request->user()->hasPermission($this->reportPermission($moduleConfig, $reportConfig)) && $request->user()->hasPermission('report.export'), 403);
         abort_unless($reportConfig['implemented'] ?? false, 503);
         abort_if(($reportConfig['export'] ?? true) === false, 404);
         $today = now()->toDateString();
@@ -163,7 +163,7 @@ class ReportController extends Controller
     public function data(ReportFilterRequest $request, string $module, string $report, ReadOnlySimrs $simrs, ReportManager $reports): JsonResponse
     {
         [$moduleConfig, $reportConfig] = $this->configuration($module, $report);
-        abort_unless($request->user()->hasPermission($moduleConfig['permission']), 403);
+        abort_unless($request->user()->hasPermission($this->reportPermission($moduleConfig, $reportConfig)), 403);
         abort_unless($reportConfig['implemented'] ?? false, 503);
         $validated = validator($request->query(), [
             'section' => ['required', 'integer', 'min:0'],
@@ -203,6 +203,11 @@ class ReportController extends Controller
         abort_unless($moduleConfig && $reportConfig, 404);
 
         return [$moduleConfig, $reportConfig];
+    }
+
+    private function reportPermission(array $moduleConfig, array $reportConfig): string
+    {
+        return $reportConfig['permission'] ?? $moduleConfig['permission'];
     }
 
     private function paginateSections(array $sections, array $query): array

@@ -15,15 +15,15 @@ class SupportDashboardController extends Controller
     {
         $user = $request->user();
         $canPharmacy = $user->hasPermission('pharmacy.view');
-        $canService = $user->hasPermission('service.view');
-        abort_unless($canPharmacy || $canService, 403);
+        $canSupport = $user->hasPermission('support.view');
+        abort_unless($canPharmacy || $canSupport, 403);
 
         $today = CarbonImmutable::today()->toDateString();
         $from = CarbonImmutable::parse($request->validated('from', $today));
         $to = CarbonImmutable::parse($request->validated('to', $today));
         abort_if($from->diffInDays($to) > config('simrs.date_range_max_days'), 422, 'Rentang tanggal terlalu besar.');
 
-        $payload = $overview->get($from, $to, $canPharmacy, $canService, $request->boolean('refresh'));
+        $payload = $overview->get($from, $to, $canPharmacy, $canSupport, $request->boolean('refresh'));
 
         $audit->record($request, 'support.dashboard.view', 'support', ['from' => $from->toDateString(), 'to' => $to->toDateString()]);
 
